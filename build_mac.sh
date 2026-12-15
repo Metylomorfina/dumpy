@@ -1,5 +1,5 @@
 #!/bin/bash
-# Buduje dist/Dumpy.app i dist/Dumpy-macOS-Intel.zip (wymaga: .venv/bin/python -m pip install -r requirements.txt pyinstaller)
+# Builds dist/Dumpy.app and dist/Dumpy-macOS-Intel.zip (needs: .venv/bin/python -m pip install -r requirements.txt pyinstaller)
 set -e
 cd "$(dirname "$0")"
 work=$(mktemp -d)
@@ -7,8 +7,8 @@ keychains=()
 while IFS= read -r line; do keychains+=("$line"); done < <(security list-keychains -d user | sed -E 's/^ *"(.*)"$/\1/')
 trap 'security list-keychains -d user -s "${keychains[@]}"; rm -rf "$work"' EXIT
 
-# Własny klucz podpisu. Dzięki niemu zgoda na nagrywanie ekranu zostaje po aktualizacji, a Dumpy przyjmuje
-# tylko aktualizacje podpisane tym samym kluczem. Zgubienie folderu oznacza, że stare wersje odrzucą nowe.
+# Own signing key. It keeps the screen recording permission across updates, and Dumpy accepts only updates
+# signed with the same key. Losing this folder means that old versions will reject new ones.
 keys=~/.dumpy-signing
 if [ ! -f "$keys/key.p12" ]; then
     mkdir -p "$keys" && chmod 700 "$keys"
@@ -28,11 +28,18 @@ security set-key-partition-list -S apple-tool:,apple: -s -k dumpy "$work/sign.ke
     --osx-bundle-identifier local.dumpy --collect-all imageio_ffmpeg --collect-all pillow_heif \
     --specpath "$work" --workpath "$work" --distpath dist app.py
 rm -rf dist/Dumpy
-# LSUIElement: aplikacja żyje w górnym pasku, bez ikony w Docku; zmiana pliku wymaga ponownego podpisu
+# LSUIElement: the app lives in the menu bar, without a Dock icon; changing the file requires signing again
 plutil -replace LSUIElement -bool true dist/Dumpy.app/Contents/Info.plist
 plutil -replace CFBundleShortVersionString -string "$(.venv/bin/python -c 'import update; print(update.VERSION)')" \
     dist/Dumpy.app/Contents/Info.plist
-security list-keychains -d user -s "${keychains[@]}" "$work/sign.keychain-db"  # codesign szuka klucza tylko na liście
+# languages of system dialogs (e.g. the folder picker) and the text of the microphone prompt
+plutil -replace CFBundleDevelopmentRegion -string en dist/Dumpy.app/Contents/Info.plist
+plutil -replace NSMicrophoneUsageDescription -string "Dumpy records the microphone only when you turn it on in the settings." \
+    dist/Dumpy.app/Contents/Info.plist
+mkdir -p dist/Dumpy.app/Contents/Resources/{en,pl}.lproj
+echo '"NSMicrophoneUsageDescription" = "Dumpy nagrywa mikrofon tylko wtedy, gdy włączysz go w ustawieniach.";' \
+    > dist/Dumpy.app/Contents/Resources/pl.lproj/InfoPlist.strings
+security list-keychains -d user -s "${keychains[@]}" "$work/sign.keychain-db"  # codesign looks for keys only on this list
 codesign --force --deep --keychain "$work/sign.keychain-db" --sign "$identity" dist/Dumpy.app
 codesign --verify --deep --strict dist/Dumpy.app
 ditto -ck --keepParent dist/Dumpy.app dist/Dumpy-macOS-Intel.zip

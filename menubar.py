@@ -1,11 +1,13 @@
-"""Ikona z menu w górnym pasku macOS."""
+"""Icon with a menu in the macOS menu bar."""
 from AppKit import (
     NSApp, NSBezierPath, NSColor, NSEvent, NSImage, NSMakeRect, NSMenu, NSMenuItem, NSObject, NSPointInRect,
     NSScreen, NSStatusBar, NSVariableStatusItemLength)
 
+from lang import tr
+
 
 def draw_logo(rect):
-    """Uproszczone logo: obrazek w narożniku. Kolor nadaje system (ikona szablonowa)."""
+    """Simplified logo: a picture in a corner. The system picks the color (template icon)."""
     NSColor.blackColor().set()
     tray = NSBezierPath.bezierPath()
     tray.setLineWidth_(2)
@@ -21,7 +23,7 @@ def draw_logo(rect):
     for point in ((10, 11), (12, 9), (13, 10), (15, 7.5)):
         tile.lineToPoint_(point)
     tile.closePath()
-    tile.setWindingRule_(1)  # słońce i góry jako wycięcia
+    tile.setWindingRule_(1)  # sun and mountains as cutouts
     tile.fill()
     return True
 
@@ -33,8 +35,8 @@ class Target(NSObject):
 
 class MenuBar:
     def __init__(self, on_click, items):
-        """items: (klucz, tytuł) albo None jako separator; on_click dostaje klucz."""
-        NSApp.setActivationPolicy_(1)  # accessory: bez ikony w Docku
+        """items: (key, title), or None for a separator; on_click gets the key."""
+        NSApp.setActivationPolicy_(1)  # accessory: no Dock icon
         self.target = Target.alloc().init()
         self.target.on_click = on_click
         self.items = {}
@@ -52,7 +54,7 @@ class MenuBar:
         menu.setAutoenablesItems_(False)
         self.logo = NSImage.imageWithSize_flipped_drawingHandler_((18, 18), False, draw_logo)
         self.logo.setTemplate_(True)
-        self.stop = NSImage.imageWithSystemSymbolName_accessibilityDescription_("stop.circle.fill", "Nagrywanie")
+        self.stop = NSImage.imageWithSystemSymbolName_accessibilityDescription_("stop.circle.fill", tr("Recording"))
         self.status = NSStatusBar.systemStatusBar().statusItemWithLength_(NSVariableStatusItemLength)
         self.status.button().setToolTip_("Dumpy")
         self.status.setMenu_(menu)
@@ -60,7 +62,7 @@ class MenuBar:
 
     def set_recording(self, on):
         self.status.button().setImage_(self.stop if on else self.logo)
-        self.items["record"].setTitle_("Zatrzymaj nagrywanie" if on else "Nagrywaj ekran")
+        self.items["record"].setTitle_(tr("Stop recording") if on else tr("Record screen"))
         for key in ("full", "region", "full_lossless", "region_lossless", "record_lossless"):
             self.items[key].setEnabled_(not on)
 
@@ -80,12 +82,12 @@ class MenuBar:
 
 
 def activate():
-    """Bez ikony w Docku okna otwierałyby się pod innymi aplikacjami."""
+    """Without a Dock icon windows would open underneath other apps."""
     NSApp.activateIgnoringOtherApps_(True)
 
 
 def mouse_screen():
-    """(x, y, szerokość, wysokość) ekranu z myszą, liczone od lewego górnego rogu głównego ekranu."""
+    """(x, y, width, height) of the screen with the mouse, from the top-left corner of the main screen."""
     screens = NSScreen.screens()
     mouse = NSEvent.mouseLocation()
     f = next((s for s in screens if NSPointInRect(mouse, s.frame())), screens[0]).frame()

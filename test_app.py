@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as d:
     for fmt in app.IMAGE:
         with Image.open(app.save_image(im, d, fmt)) as out:
             same = ImageChops.difference(im, out.convert("RGB")).getbbox() is None
-            assert out.size == im.size and (same or "bez strat" not in fmt), fmt
+            assert out.size == im.size and (same or "lossless" not in fmt), fmt
     assert app.save_image(Image.new("RGB", (16384, 2)), d, next(iter(app.IMAGE))).suffix == ".png"
 
     for fmt in app.VIDEO:
@@ -30,20 +30,37 @@ with tempfile.TemporaryDirectory() as d:
         before = frames_hash(raw)
         out = app.convert_video(raw, fmt)
         assert not raw.exists() and out.stat().st_size
-        assert frames_hash(out) == before or "bez strat" not in fmt, fmt
+        assert frames_hash(out) == before or "lossless" not in fmt, fmt
 
-    raw.write_bytes(b"uszkodzone")
+    raw.write_bytes(b"damaged")
     try:
         app.convert_video(raw, fmt)
     except RuntimeError:
-        assert raw.exists(), "nieudana konwersja nie może skasować nagrania"
+        assert raw.exists(), "a failed conversion must not delete the recording"
     else:
-        raise AssertionError("brak błędu")
+        raise AssertionError("no error")
     app.CONFIG = d / "cfg.json"
-    app.CONFIG.write_text('{"image": "nieznany", "folder": "/moje"}', "utf-8")
-    assert app.load_config() == {"image": next(iter(app.IMAGE)), "video": next(iter(app.VIDEO)), "folder": "/moje",
-                                 "hotkeys": app.system.DEFAULT_HOTKEYS}
-    # nowe akcje przy starych ustawieniach: skróty użytkownika zostają, nic się nie powtarza
+    app.CONFIG.write_text('{"image": "unknown", "folder": "/mine"}', "utf-8")
+    assert app.load_config() == {"image": next(iter(app.IMAGE)), "video": next(iter(app.VIDEO)), "folder": "/mine",
+                                 "hotkeys": app.system.DEFAULT_HOTKEYS, "system_audio": app.audio.SYSTEM_AUDIO,
+                                 "microphone": False, "language": app.lang.system_language()}
+    app.CONFIG.write_text('{"microphone": true, "system_audio": 1, "language": "xx"}', "utf-8")
+    loaded = app.load_config()
+    # format names saved by version 1.1
+    for key, options, names in (
+            ("image", app.IMAGE, ("WebP: ok. −45 do −65%, bez strat", "AVIF 95: ok. −80 do −90%, strata niewidoczna",
+                                  "AVIF 80: ok. −90 do −99%, strata mała")),
+            ("video", app.VIDEO, ("H.264 szybki (MKV): ok. −75%, bez strat, czas 1–2×",
+                                  "H.264 mocny (MKV): ok. −80 do −85%, bez strat, czas 2–4×",
+                                  "H.264 maks. (MKV): ok. −90%, bez strat, czas 4–7×",
+                                  "VP9 (WebM): ok. −60%, bez strat, czas 1–2×",
+                                  "AV1 (MP4): ok. −98%, strata mała, czas 6–9×"))):
+        assert [app.english_option(name) for name in names] == list(options)
+        app.CONFIG.write_text(app.json.dumps({key: names[-1]}), "utf-8")
+        assert app.load_config()[key] == list(options)[-1]
+    assert loaded["microphone"] is True and loaded["system_audio"] == app.audio.SYSTEM_AUDIO
+    assert loaded["language"] in app.lang.LANGUAGES
+    # new actions with old settings: the user's shortcuts stay and nothing repeats
     old = {"full": "Ctrl+Shift+6", "region": "Ctrl+Shift+4", "record": "Ctrl+Shift+5"}
     app.CONFIG.write_text(app.json.dumps({"hotkeys": old}), "utf-8")
     merged = app.load_config()["hotkeys"]
@@ -52,11 +69,11 @@ with tempfile.TemporaryDirectory() as d:
     assert app.lossless(app.VIDEO, list(app.VIDEO)[2]) == list(app.VIDEO)[2]
     for saved, expected in (("Alt+Ctrl+Q" if not app.MAC else "Cmd+Ctrl+Q", None), ("Shift+Q", "Ctrl+Shift+3"),
                             ("Ctrl+?", "Ctrl+Shift+3"), (7, "Ctrl+Shift+3")):
-        app.CONFIG.write_text(app.json.dumps({"hotkeys": {"full": saved, "obcy": "Ctrl+A"}}), "utf-8")
+        app.CONFIG.write_text(app.json.dumps({"hotkeys": {"full": saved, "other": "Ctrl+A"}}), "utf-8")
         assert app.load_config()["hotkeys"] == app.system.DEFAULT_HOTKEYS | {"full": expected or saved}, saved
     app.CONFIG.write_text("[]", "utf-8")
     assert app.load_config()["video"] in app.VIDEO
-    # pliki upuszczone w rogu
+    # files dropped in the corner
     out = d / "out"
     webp, avif = list(app.IMAGE)[:2]
     h264, vp9 = list(app.VIDEO)[0], list(app.VIDEO)[3]
@@ -67,10 +84,10 @@ with tempfile.TemporaryDirectory() as d:
     assert app.compress_file(d / "a.bmp", out, webp, h264).startswith("a (2).webp: ")
     with Image.open(out / "a.webp") as w:
         assert ImageChops.difference(im, w.convert("RGB")).getbbox() is None
-    assert "zostaje oryginał" in app.compress_file(d / "a.jpg", out, webp, h264)
+    assert "keeping the original" in app.compress_file(d / "a.jpg", out, webp, h264)
 
     exif = Image.Exif()
-    exif[0x0112] = 6  # zdjęcie pionowe: obrót ma być zastosowany dokładnie raz
+    exif[0x0112] = 6  # portrait photo: rotation must be applied exactly once
     pillow_heif.from_pillow(im).save(d / "iphone.HEIC", exif=exif.tobytes())
     pillow_heif.from_pillow(im).save(d / "bez_exif.heic")
     pillow_heif.options.SAVE_HDR_TO_12_BIT = False
@@ -83,7 +100,7 @@ with tempfile.TemporaryDirectory() as d:
             assert fmt == avif or ImageChops.difference(a, b.convert("RGB")).getbbox() is None
         assert "→" in app.compress_file(d / "bez_exif.heic", out, fmt, h264)
     assert "(+" in app.compress_file(d / "iphone.HEIC", out, webp, h264)
-    assert "10→8 bitów" in app.compress_file(d / "hdr.heic", out, webp, h264)
+    assert "10→8 bits" in app.compress_file(d / "hdr.heic", out, webp, h264)
 
     gif = [Image.effect_noise((200, 200), 50 + i) for i in range(3)]
     gif[0].save(d / "g.gif", save_all=True, append_images=gif[1:], duration=100)
@@ -102,13 +119,13 @@ with tempfile.TemporaryDirectory() as d:
             assert frames_hash(dst, pix_fmt) == frames_hash(src, pix_fmt), (pix_fmt, fmt)
             assert b"Audio" in subprocess.run([app.FFMPEG, "-i", dst], capture_output=True).stderr
 
-    for ext in (".mp4", ".mov"):  # już skompresowany stratnie: bezstratny wynik byłby większy
+    for ext in (".mp4", ".mov"):  # already compressed with loss: a lossless result would be larger
         src = d / ("film" + ext)
         subprocess.run([app.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x480:d=4",
                         "-vf", "noise=alls=20:allf=t", "-c:v", "libx264", "-crf", "35", "-pix_fmt", "yuv420p", src],
                        check=True)
         for fmt in (h264, vp9):
-            assert "zostaje oryginał" in app.compress_file(src, out, webp, fmt)
+            assert "keeping the original" in app.compress_file(src, out, webp, fmt)
         assert src.exists()
     assert "→" in app.compress_file(d / "yuv420p.mkv", out, webp, list(app.VIDEO)[4])
 
@@ -121,12 +138,12 @@ with tempfile.TemporaryDirectory() as d:
     before = sorted(out.iterdir())
     (d / "x.pdf").write_bytes(b"%PDF")
     Image.new("I;16", (9, 9)).save(d / "16.png")
-    for bad in ("x.pdf", "16.png", "brak.png"):
+    for bad in ("x.pdf", "16.png", "missing.png"):
         try:
             app.compress_file(d / bad, out, webp, h264)
         except Exception:
             pass
         else:
             raise AssertionError(bad)
-    assert sorted(out.iterdir()) == before, "po błędzie nie zostają śmieci"
+    assert sorted(out.iterdir()) == before, "no leftovers after an error"
 print("OK")

@@ -1,9 +1,11 @@
-"""Panel w lewym dolnym rogu głównego ekranu, na który można upuścić pliki."""
+"""Panel in the bottom-left corner of the main screen where files can be dropped."""
 import sys
 import time
 
+from lang import tr
+
 WIDTH, HEIGHT = 240, 130
-HINT = "Upuść tutaj,\naby skompresować"
+HINT = "Drop here\nto compress"
 
 if sys.platform == "darwin":
     import objc
@@ -14,7 +16,7 @@ if sys.platform == "darwin":
 
     class DropView(objc.lookUpClass("NSView")):
         def draggingEntered_(self, info):
-            # bez zgody źródła na kopiowanie system i tak odrzuci upuszczenie
+            # unless the source allows copying, the system rejects the drop anyway
             return NSDragOperationCopy if info.draggingSourceOperationMask() & NSDragOperationCopy \
                 else NSDragOperationNone
 
@@ -27,16 +29,16 @@ if sys.platform == "darwin":
 
     class Panel:
         def __init__(self, root, on_drop):
-            # App Nap usypiałby odpytywanie myszy, gdy główne okno jest zminimalizowane
+            # App Nap would pause mouse polling while the main window is minimized
             self.activity = NSProcessInfo.processInfo().beginActivityWithOptions_reason_(
-                0x00FFFFFF & ~(1 << 20), "aktywny róg")  # NSActivityUserInitiatedAllowingIdleSystemSleep
-            # 1 << 7: panel nie przejmuje aktywności od Findera
+                0x00FFFFFF & ~(1 << 20), "drop corner")  # NSActivityUserInitiatedAllowingIdleSystemSleep
+            # 1 << 7: the panel does not take focus from Finder
             self.window = NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
                 NSMakeRect(0, 0, WIDTH, HEIGHT), 1 << 7, 2, False)
             self.window.setLevel_(NSStatusWindowLevel)
             self.window.setHidesOnDeactivate_(False)
             self.window.setReleasedWhenClosed_(False)
-            self.window.setCollectionBehavior_(1 | 1 << 8)  # wszystkie biurka, także pełny ekran
+            self.window.setCollectionBehavior_(1 | 1 << 8)  # all desktops, also full screen
             view = DropView.alloc().initWithFrame_(NSMakeRect(0, 0, WIDTH, HEIGHT))
             view.on_drop = on_drop
             view.registerForDraggedTypes_([NSPasteboardTypeFileURL])
@@ -46,11 +48,11 @@ if sys.platform == "darwin":
             self.label.setFont_(NSFont.systemFontOfSize_(15))
             self.label.setSelectable_(False)
             glass = NSVisualEffectView.alloc().initWithFrame_(view.frame())
-            glass.setMaterial_(13)  # HUD: czytelny na każdym tle
-            glass.setState_(1)  # także gdy Dumpy nie jest aktywne
+            glass.setMaterial_(13)  # HUD: readable on any background
+            glass.setState_(1)  # also when Dumpy is not active
             glass.setWantsLayer_(True)
             glass.layer().setCornerRadius_(16)
-            glass.layer().setMaskedCorners_(8)  # tylko prawy górny, reszta przylega do krawędzi ekranu
+            glass.layer().setMaskedCorners_(8)  # only the top right one, the rest touches the screen edges
             glass.addSubview_(self.label)
             view.addSubview_(glass)
             self.window.setOpaque_(False)
@@ -58,7 +60,7 @@ if sys.platform == "darwin":
             self.window.setContentView_(view)
 
         def mouse(self):
-            p = NSEvent.mouseLocation()  # (0, 0) to lewy dolny róg głównego ekranu
+            p = NSEvent.mouseLocation()  # (0, 0) is the bottom-left corner of the main screen
             return p.x, p.y, bool(NSEvent.pressedMouseButtons() & 1)
 
         def show(self, text):
@@ -110,7 +112,7 @@ else:
 class Corner:
     def __init__(self, root, on_drop):
         self.panel = Panel(root, on_drop)
-        self.hide_at = None  # None = ukryty
+        self.hide_at = None  # None = hidden
 
     def message(self, text):
         self.panel.show(text)
@@ -121,13 +123,13 @@ class Corner:
         self.hide_at = None
 
     def tick(self):
-        """Pokazuje panel, gdy coś jest przeciągane w róg; chowa po odjechaniu lub puszczeniu."""
+        """Shows the panel when something is dragged into the corner; hides it after leaving or releasing."""
         x, y, pressed = self.panel.mouse()
         now = time.monotonic()
         if pressed and 0 <= x < 10 and 0 <= y < 10:
             if self.hide_at is None:
-                self.panel.show(HINT)
-            self.hide_at = now + 0.6  # zapas, żeby upuszczenie zdążyło dotrzeć do okna
+                self.panel.show(tr(HINT))
+            self.hide_at = now + 0.6  # extra time for the drop to reach the window
         elif self.hide_at is not None:
             if pressed and 0 <= x < WIDTH and 0 <= y < HEIGHT:
                 self.hide_at = max(self.hide_at, now + 0.6)

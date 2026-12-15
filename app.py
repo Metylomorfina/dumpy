@@ -1,4 +1,4 @@
-"""Zrzuty i nagrania ekranu zapisywane od razu w oszczędnym formacie (Windows, macOS)."""
+"""Screenshots and screen recordings saved straight to space-saving formats (Windows, macOS)."""
 import json
 import queue
 import re
@@ -16,10 +16,13 @@ import imageio_ffmpeg
 import pillow_heif
 from PIL import Image, ImageGrab
 
+import audio
 import editor
+import lang
 import system
 import update
 from corner import Corner
+from lang import tr, tr_option
 
 pillow_heif.register_heif_opener()
 
@@ -30,50 +33,68 @@ if MAC:
 else:
     from tray import MenuBar
 NO_WINDOW = 0 if MAC else subprocess.CREATE_NO_WINDOW
-# konwersja w tle z niskim priorytetem, żeby nie spowalniała komputera
+# background conversion runs at low priority so that it does not slow the computer down
 NICE = ["nice", "-n", "10"] if MAC else []
 LOW_PRIORITY = 0 if MAC else subprocess.BELOW_NORMAL_PRIORITY_CLASS
 MUTED = "systemSecondaryLabelColor" if MAC else "#5c6666"
 CONFIG = Path.home() / ".dumpy.json"
 
-# Prognozy to pomiary z ekranu 4096×2560 (macOS, i7-9750H): zrzuty względem PNG, nagrania względem
-# surowego zapisu, czas jako krotność długości nagrania.
-# Pillow AVIF quality=100 nie jest bezstratny, a prawdziwy AVIF lossless wychodzi większy niż WebP.
+# Estimates measured on a 4096×2560 screen (macOS, i7-9750H): screenshots relative to PNG, recordings to
+# the raw file, time as a multiple of the recording's length.
+# Pillow's AVIF quality=100 is not lossless, and true lossless AVIF comes out larger than WebP.
 IMAGE = {
-    "WebP: ok. −45 do −65%, bez strat": (".webp", {"lossless": True, "quality": 80, "method": 4}),
-    "AVIF 95: ok. −80 do −90%, strata niewidoczna": (".avif", {"quality": 95, "subsampling": "4:4:4"}),
-    "AVIF 80: ok. −90 do −99%, strata mała": (".avif", {"quality": 80, "subsampling": "4:4:4"}),
+    "WebP: approx. −45 to −65%, lossless": (".webp", {"lossless": True, "quality": 80, "method": 4}),
+    "AVIF 95: approx. −80 to −90%, loss not visible": (".avif", {"quality": 95, "subsampling": "4:4:4"}),
+    "AVIF 80: approx. −90 to −99%, loss small": (".avif", {"quality": 80, "subsampling": "4:4:4"}),
 }
 VIDEO = {
-    "H.264 szybki (MKV): ok. −75%, bez strat, czas 1–2×": (
+    "H.264 fast (MKV): approx. −75%, lossless, time 1–2×": (
         ".mkv", "-c:v libx264rgb -preset veryfast -qp 0"),
-    "H.264 mocny (MKV): ok. −80 do −85%, bez strat, czas 2–4×": (
+    "H.264 strong (MKV): approx. −80 to −85%, lossless, time 2–4×": (
         ".mkv", "-c:v libx264rgb -preset slow -qp 0"),
-    "H.264 maks. (MKV): ok. −90%, bez strat, czas 4–7×": (
+    "H.264 max (MKV): approx. −90%, lossless, time 4–7×": (
         ".mkv", "-c:v libx264rgb -preset veryslow -qp 0"),
-    "VP9 (WebM): ok. −60%, bez strat, czas 1–2×": (
+    "VP9 (WebM): approx. −60%, lossless, time 1–2×": (
         ".webm", "-c:v libvpx-vp9 -lossless 1 -pix_fmt gbrp -row-mt 1 -tile-columns 3 "
                  "-deadline realtime -cpu-used 5"),
-    "AV1 (MP4): ok. −98%, strata mała, czas 6–9×": (
+    "AV1 (MP4): approx. −98%, loss small, time 6–9×": (
         ".mp4", "-c:v libaom-av1 -pix_fmt yuv420p -crf 24 -b:v 0 -cpu-used 6 -row-mt 1 -tiles 4x2"),
 }
 VIDEO_FILES = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".mpg", ".mpeg", ".ts", ".mts"}
 
 
+def english_option(name):
+    """Versions up to 1.1 saved format names in Polish."""
+    for polish, english in (
+            ("ok. ", "approx. "), (" do ", " to "), ("bez strat", "lossless"), ("strata niewidoczna", "loss not visible"),
+            ("strata mała", "loss small"), ("czas ", "time "), ("szybki", "fast"), ("mocny", "strong"),
+            ("maks.", "max")):
+        name = name.replace(polish, english)
+    return name
+
+
 def load_config():
     cfg = {"image": next(iter(IMAGE)), "video": next(iter(VIDEO)),
            "folder": str(Path.home() / "Pictures" / "Dumpy"),
-           "hotkeys": dict(system.DEFAULT_HOTKEYS)}
+           "hotkeys": dict(system.DEFAULT_HOTKEYS),
+           "system_audio": audio.SYSTEM_AUDIO, "microphone": False, "language": lang.system_language()}
     try:
         saved = json.loads(CONFIG.read_text("utf-8"))
         for key, valid in (("image", IMAGE), ("video", VIDEO), ("folder", None)):
             value = saved.get(key)
+            if valid and isinstance(value, str):
+                value = english_option(value)
             if isinstance(value, str) and value and (valid is None or value in valid):
                 cfg[key] = value
+        for key in ("system_audio", "microphone"):
+            if isinstance(saved.get(key), bool):
+                cfg[key] = saved[key]
+        if saved.get("language") in lang.LANGUAGES:
+            cfg["language"] = saved["language"]
         hotkeys = {k: c for k, c in saved.get("hotkeys", {}).items()
                    if k in cfg["hotkeys"] and system.valid_combo(c)}
         if len(set(hotkeys.values())) == len(hotkeys):
-            # akcja dodana w nowszej wersji nie może odebrać skrótu ustawionego przez użytkownika
+            # an action added in a newer version must not take over a shortcut set by the user
             free = [c for c in cfg["hotkeys"].values() if c not in hotkeys.values()]
             for k, default in cfg["hotkeys"].items():
                 if k not in hotkeys:
@@ -85,8 +106,8 @@ def load_config():
 
 
 def lossless(formats, chosen):
-    """Wybrany format, jeśli jest bezstratny, w przeciwnym razie pierwszy bezstratny."""
-    return chosen if "bez strat" in chosen else next(iter(formats))
+    """The chosen format if it is lossless, otherwise the first lossless one."""
+    return chosen if "lossless" in chosen else next(iter(formats))
 
 
 def new_path(folder, ext):
@@ -101,36 +122,65 @@ def save_image(im, folder, fmt):
     icc = im.info.get("icc_profile")
     try:
         im.save(dst, icc_profile=icc, **options)
-    except Exception:  # np. WebP ma limit 16383 px: lepszy PNG niż utracony zrzut
+    except Exception:  # e.g. WebP is limited to 16383 px: a PNG is better than a lost screenshot
         dst.unlink(missing_ok=True)
         dst = dst.with_suffix(".png")
         im.save(dst, icc_profile=icc)
     return dst
 
 
-def encode(src, dst, args):
+def encode(src, dst, args, more_inputs=()):
     r = subprocess.run(
-        [*NICE, FFMPEG, "-v", "error", "-y", "-i", src, "-fps_mode", "passthrough", *args, dst],
+        [*NICE, FFMPEG, "-v", "error", "-y", "-i", src, *more_inputs, "-fps_mode", "passthrough", *args, dst],
         stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
         creationflags=NO_WINDOW | LOW_PRIORITY)
     if r.returncode:
         dst.unlink(missing_ok=True)
-        raise RuntimeError(f"Konwersja nie powiodła się, oryginał zostaje: {src}\n{r.stderr[-500:]}")
+        raise RuntimeError(tr("Conversion failed, the original stays: {}").format(src) + "\n" + r.stderr[-500:])
 
 
-def convert_video(raw, fmt):
-    """Kasuje surowe nagranie dopiero po udanej konwersji."""
+AUDIO = {".mkv": ["-c:a", "flac", "-sample_fmt", "s16"], ".webm": ["-c:a", "libopus", "-b:a", "192k"],
+         ".mp4": ["-c:a", "aac", "-b:a", "256k"]}
+
+
+def mix_audio(raw, tracks):
+    """FFmpeg (inputs, arguments) that add the tracks, synchronized with the picture and mixed into one."""
+    # time of the first frame; "start" in the file info can be missing when frames are large
+    first = subprocess.run([FFMPEG, "-v", "error", "-copyts", "-i", raw, "-map", "0:v", "-frames:v", "1", "-c", "copy",
+                            "-f", "framecrc", "-"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           errors="replace", creationflags=NO_WINDOW).stdout
+    scale = re.search(r"#tb 0: (\d+)/(\d+)", first)
+    begin = int(first.splitlines()[-1].split(",")[2]) * int(scale[1]) / int(scale[2])
+    inputs, filters = [], []
+    for i, track in enumerate(tracks, 1):
+        inputs += ["-ignore_length", "1", "-i", track.path]
+        skip = min(begin - track.start, begin - track.wall_start, key=abs)  # the clocks are years apart
+        filters.append(f"[{i}:a]" + (f"atrim=start={skip:.6f},asetpts=PTS-STARTPTS" if skip > 0 else
+                                     f"adelay=delays={-skip * 1000:.3f}:all=1") + f"[a{i}]")
+    mix = "".join(f"[a{i}]" for i in range(1, len(tracks) + 1))
+    # limiter only for two sources, because only their sum can exceed the range; with apad the video is always
+    # the shortest stream, so sound never cuts it; FLAC fails if the first block has fewer than 16 samples
+    filters.append(mix + (f"amix=inputs={len(tracks)}:normalize=0,alimiter=limit=0.97:level=0" if len(tracks) > 1
+                          else "anull") + ",apad,asetnsamples=4096[a]")
+    return inputs, ["-filter_complex", ";".join(filters), "-map", "0:v", "-map", "[a]", "-shortest"]
+
+
+def convert_video(raw, fmt, tracks=()):
+    """Deletes the raw recording and sound only after a successful conversion."""
     ext, args = VIDEO[fmt]
     dst = raw.with_name(raw.name.removesuffix(".raw.mkv") + ext)
-    encode(raw, dst, args.split())
+    inputs, mix = mix_audio(raw, tracks) if tracks else ([], [])
+    encode(raw, dst, ["-vf", "setpts=PTS-STARTPTS", *mix, *args.split(), *(AUDIO[ext] if tracks else [])], inputs)
     raw.unlink()
+    for track in tracks:
+        track.path.unlink()
     return dst
 
 
 def compress_file(src, folder, image_fmt, video_fmt):
-    """Kompresuje upuszczony plik do folderu; oryginału nigdy nie rusza. Zwraca opis wyniku."""
+    """Compresses a dropped file into the folder and never touches the original. Returns a summary."""
     if not src.is_file():
-        raise RuntimeError(f"To nie jest plik: {src}")
+        raise RuntimeError(tr("This is not a file: {}").format(src))
     is_video = src.suffix.lower() in VIDEO_FILES
     ext, options = VIDEO[video_fmt] if is_video else IMAGE[image_fmt]
     dst = reserve_path(folder, src.stem, ext)
@@ -141,14 +191,14 @@ def compress_file(src, folder, image_fmt, video_fmt):
         else:
             heic, bits = compress_image(src, dst, options)
             if bits > 8:
-                note = f", kolor {bits}→8 bitów"
+                note = tr(", color {}→8 bits").format(bits)
         before, after = src.stat().st_size, dst.stat().st_size
     except BaseException:
         dst.unlink(missing_ok=True)
         raise
-    if after >= before and not heic:  # HEIC zamienia się też dla zgodności, nie tylko dla miejsca
+    if after >= before and not heic:  # HEIC is also converted for compatibility, not only for size
         dst.unlink()
-        return f"{src.name}: w tym formacie byłby większy, zostaje oryginał"
+        return tr("{}: would be larger in this format, keeping the original").format(src.name)
     return f"{dst.name}: {before / 1e6:.2f} → {after / 1e6:.2f} MB ({100 * after / before - 100:+.0f}%{note})".replace("(-", "(−")
 
 
@@ -159,19 +209,20 @@ def reserve_path(folder, stem, ext):
     while True:
         dst = folder / (stem + (f" ({n})" if n > 1 else "") + ext)
         try:
-            dst.touch(exist_ok=False)  # nigdy nie nadpisuje, także gdy dwa pliki idą równolegle
+            dst.touch(exist_ok=False)  # never overwrites, even when two files are processed in parallel
             return dst
         except FileExistsError:
             n += 1
 
 
 def compress_image(src, dst, options):
-    """Zwraca (czy źródło to HEIC, głębia koloru źródła)."""
+    """Returns (whether the source is HEIC, color depth of the source)."""
     with Image.open(src) as im:
         frames = getattr(im, "n_frames", 1)
         if im.mode not in ("1", "L", "LA", "P", "RGB", "RGBA") or "16" in str(im.tile) \
                 or (im.format == "TIFF" and frames > 1):
-            raise RuntimeError(f"{src.name}: obraz 16-bitowy, CMYK lub wielostronicowy straciłby dane, pomijam")
+            raise RuntimeError(tr(
+                "{}: a 16-bit, CMYK or multi-page image would lose data, skipping").format(src.name))
         im.save(dst, icc_profile=im.info.get("icc_profile"), exif=im.info.get("exif") or b"",
                 save_all=frames > 1 and im.format in ("GIF", "PNG", "WEBP", "AVIF"), **options)
         return im.format == "HEIF", im.info.get("bit_depth", 8)
@@ -181,21 +232,21 @@ def compress_video(src, dst, args):
     info = subprocess.run([FFMPEG, "-hide_banner", "-i", src], stdin=subprocess.DEVNULL, capture_output=True,
                           text=True, errors="replace", creationflags=NO_WINDOW).stderr
     if not re.search(r"Video: [^\n]*?, (gbr|rgb|bgr|argb|abgr|pal8)", info):
-        # zwykłe filmy są w YUV, przejście na RGB zmieniłoby piksele
+        # ordinary videos are YUV, converting to RGB would change the pixels
         args = args.replace("libx264rgb", "libx264").replace("-pix_fmt gbrp ", "")
     audio = ["-c:a", "libopus", "-b:a", "192k"] if dst.suffix == ".webm" else ["-c:a", "copy"]
-    # -fs: gdy wynik dogoni rozmiar oryginału, nie ma sensu kodować dalej (compress_file go odrzuci)
+    # -fs: once the result reaches the original's size there is no point in encoding further (compress_file rejects it)
     encode(src, dst, ["-map", "0:V:0", "-map", "0:a?", *args.split(), *audio,
                       "-fs", str(src.stat().st_size)])
 
 
 def start_recording(raw, log):
-    # shortcut: macOS nagrywa tylko główny ekran i nic nie nagrywa dźwięku, dodać wybór gdy będzie potrzebny
+    # shortcut: macOS records only the main screen, add a choice when someone needs it
     source = (["-f", "avfoundation", "-pixel_format", "bgr0", "-capture_cursor", "1",
                "-framerate", "30", "-i", "Capture screen 0:none"] if MAC else
               ["-f", "gdigrab", "-framerate", "30", "-i", "desktop"])
     return subprocess.Popen(
-        [FFMPEG, "-v", "error", "-y", *source, "-c:v", "libx264rgb", "-preset", "ultrafast",
+        [FFMPEG, "-v", "error", "-y", "-copyts", *source, "-c:v", "libx264rgb", "-preset", "ultrafast",
          "-qp", "0", raw],
         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log, creationflags=NO_WINDOW)
 
@@ -204,95 +255,144 @@ class App:
     def __init__(self, root, clicks):
         self.root = root
         self.cfg = load_config()
-        self.pool = ThreadPoolExecutor(2)  # przy zamykaniu Python czeka, aż zapisy się skończą
+        lang.current = self.cfg["language"]
+        self.pool = ThreadPoolExecutor(2)  # on exit Python waits for pending saves to finish
         self.results = queue.Queue()
         self.pending = 0
         self.rec = None
         self.shooting = False
-
-        root.title("Dumpy")
-        root.resizable(False, False)
-        tabs = ttk.Notebook(root)
-        tabs.grid(padx=12, pady=(12, 0), sticky="nsew")
-        f = ttk.Frame(tabs, padding=16)
-        tabs.add(f, text="Ogólne")
-        tabs.add(self.hotkeys_tab(tabs), text="Skróty")
-        capture = ttk.Frame(f)
-        capture.grid(row=0, column=0, columnspan=4, sticky="ew")
-        self.buttons = [
-            ttk.Button(capture, text="Cały ekran", command=lambda: self.shoot(self.grab_full)),
-            ttk.Button(capture, text="Zaznacz obszar", command=lambda: self.shoot(self.grab_region)),
-        ]
-        self.rec_button = ttk.Button(capture, text="Nagrywaj", command=self.toggle_recording)
-        for i, b in enumerate([*self.buttons, self.rec_button]):
-            capture.columnconfigure(i, weight=1, uniform="capture")
-            b.grid(row=0, column=i, padx=(3 * i, 6 - 3 * i), sticky="ew")  # równa szerokość i równe brzegi
-        self.format_table(f, 1, "image", "Zrzuty", IMAGE, ("wobec PNG", "strata"))
-        self.format_table(f, 10, "video", "Nagrania", VIDEO, ("wobec surowego", "strata", "czas kodowania"))
-        f.columnconfigure(3, weight=1)
-
-        ttk.Separator(f).grid(row=20, column=0, columnspan=4, sticky="ew", pady=(16, 12))
-        saving = ttk.Frame(f)
-        saving.grid(row=21, column=0, columnspan=4, sticky="ew")
-        saving.columnconfigure(1, weight=1)
-        ttk.Label(saving, text="Zapis w").grid(row=0, column=0, sticky="w", padx=(0, 8))
-        self.folder = ttk.Label(saving, text=self.cfg["folder"], wraplength=300, foreground=MUTED)
-        self.folder.grid(row=0, column=1, sticky="w")
-        ttk.Button(saving, text="Zmień…", command=self.pick_folder).grid(row=0, column=2, sticky="e", padx=(8, 0))
-        self.autostart = tk.BooleanVar(value=system.autostart_enabled())
-        box = ttk.Checkbutton(f, text="Uruchamiaj po zalogowaniu", variable=self.autostart,
-                              command=self.toggle_autostart)
-        box.grid(row=22, column=0, columnspan=4, sticky="w", pady=(8, 0))
-        if not getattr(sys, "frozen", False):  # z kodu nie ma czego wpisać do autostartu
-            box.state(["disabled"])
-        self.release = None  # znalezione nowsze wydanie
+        self.release = None  # a newer release, if found
         self.updating = False
         self.update_results = queue.Queue()
-        self.update_button = ttk.Button(f, text="Sprawdź aktualizacje", command=self.update_clicked)
-        self.update_button.grid(row=23, column=3, sticky="e", pady=(12, 0))
-        ttk.Label(f, text=f"Dumpy {update.VERSION}", foreground=MUTED).grid(
-            row=23, column=0, columnspan=3, sticky="w", pady=(12, 0))
-        if not getattr(sys, "frozen", False):  # z kodu aktualizuje się gitem
-            self.update_button.state(["disabled"])
-        self.status = ttk.Label(root, text="Pliki możesz też przeciągnąć w lewy dolny róg ekranu.", wraplength=480,
-                                foreground=MUTED)
-        self.status.grid(sticky="w", padx=16, pady=12)
-        root.protocol("WM_DELETE_WINDOW", self.hide_window)
-        self.clicks = clicks  # menu i skróty klawiszowe, obsługuje je tick
+        self.clicks = clicks  # menu and hotkeys, handled by tick
         self.actions = {
             "full": lambda: self.shoot(self.grab_full), "region": lambda: self.shoot(self.grab_region),
             "record": self.toggle_recording,
             "full_lossless": lambda: self.shoot(self.grab_full, True),
             "region_lossless": lambda: self.shoot(self.grab_region, True),
             "record_lossless": lambda: self.toggle_recording(True), "settings": self.show_window,
-            "update": self.update_clicked, "quit": self.close}
-        self.menubar = MenuBar(self.clicks.put, [
-            *self.HOTKEY_ACTIONS.items(), None, ("settings", "Ustawienia…"), ("update", "Sprawdź aktualizacje"), None, ("quit", "Zakończ Dumpy")])
+            "update": self.update_clicked, "microphone_denied": self.microphone_denied, "quit": self.close}
+
+        root.title("Dumpy")
+        root.resizable(False, False)
+        root.protocol("WM_DELETE_WINDOW", self.hide_window)
+        root.bind("<KeyPress>", self.capture_key)
+        root.bind("<FocusOut>", lambda e: e.widget is root and self.end_capture())
+        self.build()
         if CONFIG.exists():
             root.withdraw()
-        else:  # pierwsze uruchomienie: pokaż okno, bo samej ikony łatwo nie zauważyć
+        else:  # first run: show the window, because the icon alone is easy to miss
             self.save_config()
         if MAC:
             root.createcommand("tk::mac::Quit", self.close)
-            # ponowne otwarcie aplikacji z Findera pokazuje ustawienia
+            # opening the app again from Finder shows the settings
             root.createcommand("tk::mac::ReopenApplication", self.show_window)
         self.hotkeys = system.Hotkeys(self.clicks.put)
         taken = self.hotkeys.set(self.cfg["hotkeys"])
         if taken:
-            self.status["text"] = "Skróty zajęte przez inny program: " + ", ".join(
-                self.cfg["hotkeys"][k] for k in taken)
-        self.menubar.set_hotkeys(self.cfg["hotkeys"])
-        self.drops = queue.Queue()  # upuszczenie przychodzi spoza pętli Tk, obsługuje je tick
+            self.status["text"] = tr("Shortcuts used by another program: {}").format(", ".join(
+                self.cfg["hotkeys"][k] for k in taken))
+        self.drops = queue.Queue()  # drops arrive outside the Tk loop, tick handles them
         self.corner = Corner(root, self.drops.put)
         self.tick()
         if getattr(sys, "frozen", False):
             self.check_daily()
 
+    def build(self):
+        """Window content and icon menu in the current language."""
+        root = self.root
+        tabs = ttk.Notebook(root)
+        tabs.grid(padx=12, pady=(12, 0), sticky="nsew")
+        f = ttk.Frame(tabs, padding=16)
+        tabs.add(f, text=tr("General"))
+        tabs.add(self.hotkeys_tab(tabs), text=tr("Shortcuts"))
+        capture = ttk.Frame(f)
+        capture.grid(row=0, column=0, columnspan=4, sticky="ew")
+        self.buttons = [
+            ttk.Button(capture, text=tr("Full screen"), command=lambda: self.shoot(self.grab_full)),
+            ttk.Button(capture, text=tr("Select area"), command=lambda: self.shoot(self.grab_region)),
+        ]
+        self.rec_button = ttk.Button(capture, text=tr("Record"), command=self.toggle_recording)
+        for i, b in enumerate([*self.buttons, self.rec_button]):
+            capture.columnconfigure(i, weight=1, uniform="capture")
+            b.grid(row=0, column=i, padx=(3 * i, 6 - 3 * i), sticky="ew")  # equal widths and even edges
+        self.format_table(f, 1, "image", tr("Screenshots"), IMAGE, (tr("vs. PNG"), tr("quality loss")))
+        self.format_table(f, 10, "video", tr("Recordings"), VIDEO,
+                          (tr("vs. raw"), tr("quality loss"), tr("encoding time")))
+        sound = ttk.Frame(f)
+        sound.grid(row=19, column=0, columnspan=4, sticky="w", pady=(10, 0))
+        ttk.Label(sound, text=tr("Sound")).grid(row=0, column=0, padx=(0, 12))
+        self.sound = {}
+        for i, (key, text) in enumerate((("system_audio", tr("computer")), ("microphone", tr("microphone"))), 1):
+            self.sound[key] = tk.BooleanVar(value=self.cfg[key])
+            box = ttk.Checkbutton(sound, text=text, variable=self.sound[key], command=lambda k=key: self.toggle_sound(k))
+            box.grid(row=0, column=i, padx=(0, 16))
+            if key == "system_audio" and not audio.SYSTEM_AUDIO:
+                box.state(["disabled"])
+        f.columnconfigure(3, weight=1)
+
+        ttk.Separator(f).grid(row=20, column=0, columnspan=4, sticky="ew", pady=(16, 12))
+        saving = ttk.Frame(f)
+        saving.grid(row=21, column=0, columnspan=4, sticky="ew")
+        saving.columnconfigure(1, weight=1)
+        ttk.Label(saving, text=tr("Save to")).grid(row=0, column=0, sticky="w", padx=(0, 8))
+        self.folder = ttk.Label(saving, text=self.cfg["folder"], wraplength=300, foreground=MUTED)
+        self.folder.grid(row=0, column=1, sticky="w")
+        ttk.Button(saving, text=tr("Change…"), command=self.pick_folder).grid(row=0, column=2, sticky="e", padx=(8, 0))
+        self.autostart = tk.BooleanVar(value=system.autostart_enabled())
+        box = ttk.Checkbutton(f, text=tr("Start at login"), variable=self.autostart,
+                              command=self.toggle_autostart)
+        box.grid(row=22, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        language = ttk.Combobox(f, values=list(lang.LANGUAGES.values()), state="readonly", width=8)
+        language.set(lang.LANGUAGES[lang.current])
+        language.grid(row=22, column=3, sticky="e", pady=(8, 0))
+        self.buttons.append(language)  # the menu and the button show "Stop" while recording, so no rebuilding then
+        language.bind("<<ComboboxSelected>>", lambda e: self.set_language(list(lang.LANGUAGES)[language.current()]))
+        if not getattr(sys, "frozen", False):  # when run from source there is nothing to put into autostart
+            box.state(["disabled"])
+        update_title = tr("Update to {}").format(self.release["version"]) if self.release \
+            else tr("Check for updates")
+        self.update_button = ttk.Button(f, text=update_title, command=self.update_clicked)
+        self.update_button.grid(row=23, column=3, sticky="e", pady=(12, 0))
+        ttk.Label(f, text=f"Dumpy {update.VERSION}", foreground=MUTED).grid(
+            row=23, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        if not getattr(sys, "frozen", False):  # when run from source, git does the updating
+            self.update_button.state(["disabled"])
+        self.status = ttk.Label(root, foreground=MUTED, wraplength=480,
+                                text=tr("You can also drag files into the bottom-left corner of the screen."))
+        self.status.grid(sticky="w", padx=16, pady=12)
+        self.content = tabs, self.status
+        self.menubar = MenuBar(self.clicks.put, [
+            *((key, tr(title)) for key, title in self.HOTKEY_ACTIONS.items()), None,
+            ("settings", tr("Settings…")), ("update", update_title), None, ("quit", tr("Quit Dumpy"))])
+        self.menubar.set_hotkeys(self.cfg["hotkeys"])
+
+    def set_language(self, language):
+        if language == lang.current:
+            return
+        lang.current = language
+        self.set_config("language", language)
+        self.menubar.close()
+        for child in self.content:
+            child.destroy()
+        self.build()
+
+    def toggle_sound(self, key):
+        self.set_config(key, self.sound[key].get())
+        if key == "microphone" and self.cfg[key]:
+            audio.ask_for_microphone(lambda: self.clicks.put("microphone_denied"))
+
+    def microphone_denied(self):
+        self.sound["microphone"].set(False)
+        self.set_config("microphone", False)
+        self.error(tr("Dumpy has no permission to use the microphone. Turn it on in System Settings → "
+                      "Privacy & Security → Microphone."))
+
     def format_table(self, f, row, key, title, options, columns):
-        """Wybór formatu; kolumny pochodzą z nazwy: "nazwa: rozmiar, strata, czas"."""
+        """Format picker; the columns come from the name: "name: size, loss, time"."""
         bold = tkfont.nametofont("TkDefaultFont").copy()
         bold.configure(weight="bold")
-        self.fonts = [*getattr(self, "fonts", []), bold]  # Tk gubi czcionkę bez referencji
+        self.fonts = [*getattr(self, "fonts", []), bold]  # Tk loses a font without a reference
         choice = tk.StringVar(value=self.cfg[key])
         setattr(self, f"{key}_choice", choice)
         ttk.Label(f, text=title, font=bold).grid(row=row, column=0, sticky="w", pady=(18, 4))
@@ -300,17 +400,17 @@ class App:
             ttk.Label(f, text=text, foreground=MUTED).grid(row=row, column=i, sticky="w", padx=(16, 0), pady=(18, 4))
         for r, option in enumerate(options, row + 1):
             name, rest = option.split(": ")
-            ttk.Radiobutton(f, text=" " + name, value=option, variable=choice,
+            ttk.Radiobutton(f, text=" " + tr_option(name), value=option, variable=choice,
                             command=lambda: self.set_config(key, choice.get())).grid(row=r, column=0, sticky="w", pady=2)
             for i, text in enumerate(rest.split(", "), 1):
-                label = ttk.Label(f, text={"bez strat": "brak"}.get(
-                    text, text.removeprefix("strata ").removeprefix("czas ")))
+                label = ttk.Label(f, text=tr_option({"lossless": "none"}.get(
+                    text, text.removeprefix("loss ").removeprefix("time "))))
                 label.grid(row=r, column=i, sticky="w", padx=(16, 0))
                 label.bind("<Button-1>", lambda e, o=option: (choice.set(o), self.set_config(key, o)))
 
-    HOTKEY_ACTIONS = {"full": "Zrzut całego ekranu", "region": "Zrzut obszaru", "record": "Nagrywaj ekran",
-                      "full_lossless": "Zrzut całego ekranu bez strat", "region_lossless": "Zrzut obszaru bez strat",
-                      "record_lossless": "Nagrywaj ekran bez strat"}
+    HOTKEY_ACTIONS = {"full": "Full-screen screenshot", "region": "Area screenshot", "record": "Record screen",
+                      "full_lossless": "Full-screen screenshot, lossless", "region_lossless": "Area screenshot, lossless",
+                      "record_lossless": "Record screen, lossless"}
 
     def hotkeys_tab(self, parent):
         f = ttk.Frame(parent, padding=16)
@@ -318,24 +418,22 @@ class App:
         self.hotkey_buttons = {}
         f.columnconfigure(0, weight=1)
         for row, (key, title) in enumerate(self.HOTKEY_ACTIONS.items()):
-            gap = (18 if row == 3 else 4, 4)  # odstęp przed grupą „bez strat”
-            ttk.Label(f, text=title).grid(row=row, column=0, sticky="w", padx=(0, 24), pady=gap)
+            gap = (18 if row == 3 else 4, 4)  # space before the "lossless" group
+            ttk.Label(f, text=tr(title)).grid(row=row, column=0, sticky="w", padx=(0, 24), pady=gap)
             b = ttk.Button(f, text=self.cfg["hotkeys"][key], width=20, command=lambda k=key: self.start_capture(k))
             b.grid(row=row, column=1, pady=gap, sticky="e")
             self.hotkey_buttons[key] = b
-        ttk.Label(f, text="Kliknij skrót, a potem wciśnij nowy. Esc anuluje.\n"
-                          "„Bez strat” działa niezależnie od formatu wybranego w zakładce Ogólne.",
+        ttk.Label(f, text=tr("Click a shortcut, then press a new one. Esc cancels.\n"
+                             "“Lossless” ignores the format chosen in the General tab."),
                   foreground=MUTED).grid(
             row=len(self.HOTKEY_ACTIONS), column=0, columnspan=2, sticky="w", pady=(18, 0))
-        self.root.bind("<KeyPress>", self.capture_key)
-        self.root.bind("<FocusOut>", lambda e: e.widget is self.root and self.end_capture())
         return f
 
     def start_capture(self, key):
         self.end_capture()
-        self.hotkeys.set({})  # inaczej obecne skróty zadziałałyby zamiast dać się odczytać
+        self.hotkeys.set({})  # otherwise the current shortcuts would fire instead of being read
         self.capturing = key
-        self.hotkey_buttons[key]["text"] = "Wciśnij nowy skrót…"
+        self.hotkey_buttons[key]["text"] = tr("Press a new shortcut…")
         self.root.focus_force()
 
     def capture_key(self, event):
@@ -345,7 +443,8 @@ class App:
         if event.keysym == "Escape":
             self.end_capture()
         elif combo and not system.valid_combo(combo):
-            self.status["text"] = f"{combo}: dodaj {'Cmd, Ctrl lub Option' if MAC else 'Ctrl lub Alt'}"
+            self.status["text"] = tr("{}: add {}").format(
+                combo, tr("Cmd, Ctrl or Option") if MAC else tr("Ctrl or Alt"))
         elif combo:
             self.end_capture(combo)
         return "break"
@@ -357,15 +456,15 @@ class App:
         old = self.cfg["hotkeys"]
         new = old | {key: combo} if combo else old
         if len(set(new.values())) < len(new):
-            self.status["text"] = f"{combo} jest już użyty w Dumpy"
+            self.status["text"] = tr("{} is already used in Dumpy").format(combo)
             new = old
         if key in self.hotkeys.set(new) and combo:
-            self.status["text"] = f"{combo} jest zajęty przez inny program"
+            self.status["text"] = tr("{} is used by another program").format(combo)
             new = old
             self.hotkeys.set(old)
         if new != old:
             self.set_config("hotkeys", new)
-            self.status["text"] = f"{self.HOTKEY_ACTIONS[key]}: {combo}"
+            self.status["text"] = f"{tr(self.HOTKEY_ACTIONS[key])}: {combo}"
         self.hotkey_buttons[key]["text"] = new[key]
         self.menubar.set_hotkeys(new)
 
@@ -390,7 +489,7 @@ class App:
         try:
             system.set_autostart(self.autostart.get())
         except OSError as e:
-            self.error(f"Nie udało się zmienić autostartu: {e}")
+            self.error(tr("Could not change the login setting: {}").format(e))
         self.autostart.set(system.autostart_enabled())
 
     def set_config(self, key, value):
@@ -406,14 +505,14 @@ class App:
             self.set_config("folder", folder)
             self.folder["text"] = folder
 
-    # --- aktualizacje ---
+    # --- updates ---
     def check_daily(self):
         self.check_update(False)
         self.root.after(24 * 3600 * 1000, self.check_daily)
 
     def check_update(self, manual):
         self.run_update(update.available, lambda release: self.update_found(release, manual),
-                        self.error if manual else lambda _: None)  # bez sieci nie zawracamy głowy przy starcie
+                        self.error if manual else lambda _: None)  # no need to bother the user when offline at startup
 
     def run_update(self, fn, on_result, on_error):
         if self.updating:
@@ -433,16 +532,16 @@ class App:
     def update_found(self, release, manual):
         self.release = release
         if release:
-            title = f"Zaktualizuj do {release['version']}"
+            title = tr("Update to {}").format(release["version"])
             self.update_button["text"] = title
             self.menubar.set_title("update", title)
-            self.announce(f"Jest nowa wersja Dumpy: {release['version']}")
+            self.announce(tr("New version of Dumpy: {}").format(release["version"]))
         elif manual:
-            self.announce(f"Masz najnowszą wersję ({update.VERSION})")
+            self.announce(tr("You have the latest version ({})").format(update.VERSION))
 
     def announce(self, text):
         self.status["text"] = text
-        if not self.rec and not self.shooting:  # nie wchodzi w kadr
+        if not self.rec and not self.shooting:  # keeps out of the picture
             self.corner.message(text)
 
     def update_clicked(self):
@@ -452,13 +551,13 @@ class App:
             self.check_update(True)
             return
         app = update.target()
-        self.announce(f"Pobieram Dumpy {self.release['version']}…")
+        self.announce(tr("Downloading Dumpy {}…").format(self.release["version"]))
         self.run_update(lambda: update.download(self.release, app), lambda work: self.install_update(work, app),
                         self.error)
 
     def install_update(self, work, app):
-        self.updating = True  # drugie kliknięcie nie pobierze jej jeszcze raz
-        if self.rec or self.shooting:  # zamknięcie przerwałoby pracę użytkownika
+        self.updating = True  # a second click will not download it again
+        if self.rec or self.shooting:  # closing would interrupt the user's work
             self.root.after(1000, self.install_update, work, app)
             return
         update.install(work, app)
@@ -466,7 +565,7 @@ class App:
 
     def submit(self, fn, *args):
         self.pending += 1
-        self.status["text"] = "Zapisuję…"
+        self.status["text"] = tr("Saving…")
         self.pool.submit(fn, *args).add_done_callback(self.results.put)
 
     def tick(self):
@@ -475,18 +574,18 @@ class App:
             self.pending -= 1
             if done.exception():
                 self.error(str(done.exception()))
-                self.status["text"] = "Błąd zapisu"
+                self.status["text"] = tr("Saving failed")
             else:
                 result = done.result()
-                if isinstance(result, str):  # plik upuszczony w rogu
+                if isinstance(result, str):  # a file dropped in the corner
                     self.status["text"] = result
                 else:
                     self.status["text"] = f"{result.name}: {result.stat().st_size / 1e6:.2f} MB"
-                if not self.rec:  # nie wchodzi w kadr nagrania
+                if not self.rec:  # keeps out of the recording
                     self.corner.message(self.status["text"])
             if self.pending:
-                self.status["text"] += "  (zapisuję kolejne…)"
-        if self.rec and self.rec[0].poll() is not None:  # ffmpeg padł sam
+                self.status["text"] += tr("  (saving more…)")
+        if self.rec and self.rec[0].poll() is not None:  # ffmpeg died on its own
             self.stop_recording()
         if not self.update_results.empty():
             self.updating = False
@@ -496,28 +595,28 @@ class App:
             paths = self.drops.get()
             for path in paths:
                 self.submit(compress_file, Path(path), self.cfg["folder"], self.cfg["image"], self.cfg["video"])
-            self.corner.message(f"Kompresuję, plików: {len(paths)}")
-        if not self.shooting:  # zaznaczanie obszaru to nie przeciąganie pliku w róg
+            self.corner.message(tr("Compressing, files: {}").format(len(paths)))
+        if not self.shooting:  # selecting an area is not dragging a file into the corner
             self.corner.tick()
         self.root.after(100, self.tick)
-        if not self.clicks.empty():  # na końcu, bo "Zakończ" niszczy okno
+        if not self.clicks.empty():  # last, because "Quit" destroys the window
             self.actions[self.clicks.get()]()
 
-    # --- zrzuty ---
+    # --- screenshots ---
     def shoot(self, grab, force_lossless=False):
-        if self.rec or self.shooting:  # skrót klawiszowy działa też w trakcie innego zrzutu
+        if self.rec or self.shooting:  # the hotkey also works during another screenshot
             return
         self.shooting = True
         visible = self.root.state() == "normal"
         self.hide_window()
         self.corner.hide()
-        self.root.after(300, self.shoot_hidden, grab, force_lossless, visible)  # czas na zniknięcie okna z ekranu
+        self.root.after(300, self.shoot_hidden, grab, force_lossless, visible)  # time for the window to disappear
 
     def shoot_hidden(self, grab, force_lossless, visible):
         try:
             im = grab()
         except Exception as e:
-            self.error(f"Nie udało się zrobić zrzutu: {e}")
+            self.error(tr("Could not take the screenshot: {}").format(e))
             im = None
         finally:
             self.shooting = False
@@ -551,14 +650,14 @@ class App:
             try:
                 system.copy_image(im)
             except OSError as e:
-                self.error(f"Nie udało się skopiować, zapisuję do pliku: {e}")
+                self.error(tr("Could not copy, saving to a file instead: {}").format(e))
                 return im
-            self.status["text"] = "Skopiowano do schowka"
+            self.status["text"] = tr("Copied to clipboard")
             self.corner.message(self.status["text"])
             return None
         return im
 
-    # --- nagrywanie ---
+    # --- recording ---
     def toggle_recording(self, force_lossless=False):
         if self.rec:
             self.stop_recording()
@@ -568,13 +667,14 @@ class App:
         try:
             raw = new_path(self.cfg["folder"], ".raw.mkv")
             log = tempfile.TemporaryFile()
-            self.rec = (start_recording(raw, log), raw, log)
+            tracks = audio.start(self.cfg["system_audio"], self.cfg["microphone"], raw)
+            self.rec = (start_recording(raw, log), raw, log, tracks)
         except OSError as e:
-            self.error(f"Nie udało się zacząć nagrywania: {e}")
+            self.error(tr("Could not start recording: {}").format(e))
             return
         self.rec_lossless = force_lossless
-        self.rec_button["text"] = "Stop"
-        self.status["text"] = "Nagrywam…"
+        self.rec_button["text"] = tr("Stop")
+        self.status["text"] = tr("Recording…")
         for b in self.buttons:
             b.state(["disabled"])
         self.hide_window()
@@ -583,7 +683,7 @@ class App:
 
     def stop_recording(self):
         rec, self.rec = self.rec, None
-        self.rec_button["text"] = "Nagrywaj"
+        self.rec_button["text"] = tr("Record")
         for b in self.buttons:
             b.state(["!disabled"])
         self.menubar.set_recording(False)
@@ -597,18 +697,29 @@ class App:
         self.root.destroy()
 
 
-def finish_recording(proc, raw, log, fmt):
+def finish_recording(proc, raw, log, tracks, fmt):
     try:
-        proc.communicate(b"q")  # "q" domyka plik poprawnie, kill mógłby go uszkodzić
+        proc.communicate(b"q")  # "q" closes the file properly, kill could damage it
     except OSError:
         proc.wait()
+    for track in tracks:
+        track.close()
     with log:
         log.seek(0)
         error = log.read().decode(errors="replace")[-500:]
     if not raw.exists() or not raw.stat().st_size:
-        raw.unlink(missing_ok=True)
-        raise RuntimeError(f"Nagrywanie nie wystartowało (sprawdź uprawnienia do ekranu).\n{error}")
-    return convert_video(raw, fmt)
+        for path in (raw, *(track.path for track in tracks)):
+            path.unlink(missing_ok=True)
+        raise RuntimeError(tr("Recording did not start (check the screen recording permission).") + "\n" + error)
+    problems = ", ".join(dict.fromkeys(track.error for track in tracks if track.error))
+    working = [track for track in tracks if track.recorded]
+    dst = convert_video(raw, fmt, working)
+    for track in tracks:
+        track.path.unlink(missing_ok=True)
+    if problems:
+        text = tr("{}: {:.2f} MB, some sound is missing ({})") if working else tr("{}: {:.2f} MB, no sound ({})")
+        return text.format(dst.name, dst.stat().st_size / 1e6, problems)
+    return dst
 
 
 if __name__ == "__main__":
@@ -617,9 +728,9 @@ if __name__ == "__main__":
         if not system.single_instance(lambda: clicks.put("settings")):
             sys.exit()
         import ctypes
-        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # bez tego zaznaczenie rozjeżdża się przy skalowaniu
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # otherwise the selection is misaligned on scaled displays
     root = tk.Tk()
     if not MAC and getattr(sys, "frozen", False):
-        root.iconbitmap(default=sys.executable)  # logo z pliku .exe zamiast piórka Tk
+        root.iconbitmap(default=sys.executable)  # logo from the .exe instead of the Tk feather
     App(root, clicks)
     root.mainloop()

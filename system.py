@@ -1,4 +1,4 @@
-"""Globalne skróty klawiszowe, schowek i autostart (Windows, macOS)."""
+"""Global hotkeys, clipboard and autostart (Windows, macOS)."""
 import ctypes
 import io
 import plistlib
@@ -8,13 +8,15 @@ import threading
 import time
 from pathlib import Path
 
+from lang import tr
+
 MAC = sys.platform == "darwin"
-# jak systemowe ⌘⇧3/4/5 na Macu, tylko z Ctrl
+# like the system's ⌘⇧3/4/5 on a Mac, but with Ctrl
 DEFAULT_HOTKEYS = {"full": "Ctrl+Shift+3", "region": "Ctrl+Shift+4", "record": "Ctrl+Shift+5",
                    "full_lossless": "Ctrl+Shift+6", "region_lossless": "Ctrl+Shift+7",
                    "record_lossless": "Ctrl+Shift+8"}
 
-# MODIFIERS: nazwa -> (bit w event.state z Tk, bit w systemowym API); KEYS: nazwa -> systemowy kod klawisza
+# MODIFIERS: name -> (bit in Tk's event.state, bit in the system API); KEYS: name -> system key code
 if MAC:
     MODIFIERS = {"Cmd": (8, 0x100), "Ctrl": (4, 0x1000), "Option": (16, 0x800), "Shift": (1, 0x200)}
     KEYS = dict(zip("ASDFHGZXCV", range(10))) | dict(zip("BQWERYT123465", range(11, 24))) | {
@@ -27,7 +29,7 @@ else:
 
 
 def valid_combo(combo):
-    """Sama litera lub Shift+litera przejęłyby zwykłe pisanie, więc wymagają innego modyfikatora."""
+    """A letter alone or Shift+letter would take over normal typing, so they need another modifier."""
     if not isinstance(combo, str):
         return False
     *modifiers, key = combo.split("+")
@@ -36,8 +38,8 @@ def valid_combo(combo):
 
 
 def combo_from_event(event):
-    """Skrót ze zdarzenia <KeyPress> z Tk; None dla samych modyfikatorów i nieobsługiwanych klawiszy."""
-    code = event.keycode >> 24 & 0xFF if MAC else event.keycode  # kod fizyczny, Shift+3 to nadal "3"
+    """Shortcut from a Tk <KeyPress> event; None for modifiers alone and unsupported keys."""
+    code = event.keycode >> 24 & 0xFF if MAC else event.keycode  # physical code, Shift+3 is still "3"
     if event.keysym.startswith(("Shift", "Control", "Alt", "Meta", "Super", "Option", "Command", "Caps")):
         return None
     for key, value in KEYS.items():
@@ -85,13 +87,13 @@ if MAC:
                     on_press(self.keys[pressed.id])
                 return 0
 
-            self.handler = HANDLER(handler)  # ctypes nie trzyma referencji do callbacku
+            self.handler = HANDLER(handler)  # ctypes does not keep a reference to the callback
             self.target = c.GetApplicationEventTarget()
             kind = EventType(_code(b"keyb"), 5)  # kEventHotKeyPressed
             c.InstallEventHandler(self.target, self.handler, 1, ctypes.byref(kind), None, None)
 
         def set(self, combos):
-            """Zastępuje wszystkie skróty. Zwraca klucze, których nie udało się zarejestrować."""
+            """Replaces all hotkeys. Returns the keys that could not be registered."""
             for ref in self.refs:
                 self.carbon.UnregisterEventHotKey(ref)
             self.keys, self.refs, failed = list(combos), [], []
@@ -113,7 +115,7 @@ if MAC:
         board = NSPasteboard.generalPasteboard()
         board.clearContents()
         if not board.setData_forType_(NSData.dataWithBytes_length_(data, len(data)), "public.png"):
-            raise OSError("schowek odrzucił obraz")
+            raise OSError(tr("the clipboard rejected the image"))
 
     AGENT = Path.home() / "Library" / "LaunchAgents" / "local.dumpy.plist"
 
@@ -124,7 +126,7 @@ if MAC:
 
     def autostart_enabled():
         try:
-            return plistlib.loads(AGENT.read_bytes()) == _agent()  # False także po przeniesieniu aplikacji
+            return plistlib.loads(AGENT.read_bytes()) == _agent()  # also False after the app was moved
         except (OSError, ValueError):
             return False
 
@@ -140,7 +142,7 @@ else:
     from ctypes import wintypes
 
     class Hotkeys:
-        """Windows wiąże skróty z wątkiem, więc rejestracja i odbiór są w jednym osobnym wątku."""
+        """Windows ties hotkeys to a thread, so registering and receiving happen in one separate thread."""
 
         def __init__(self, on_press):
             self.on_press = on_press
@@ -149,7 +151,7 @@ else:
             self.thread_id = self.replies.get()
 
         def set(self, combos):
-            """Zastępuje wszystkie skróty. Zwraca klucze, których nie udało się zarejestrować."""
+            """Replaces all hotkeys. Returns the keys that could not be registered."""
             self.requests.put(combos)
             ctypes.windll.user32.PostThreadMessageW(self.thread_id, 0x8000, 0, 0)  # WM_APP
             return self.replies.get()
@@ -157,7 +159,7 @@ else:
         def _loop(self):
             user32 = ctypes.windll.user32
             message = wintypes.MSG()
-            user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 0)  # tworzy kolejkę komunikatów wątku
+            user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 0)  # creates the thread's message queue
             self.replies.put(ctypes.windll.kernel32.GetCurrentThreadId())
             keys = []
             while user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
@@ -170,7 +172,7 @@ else:
                     keys, failed = list(combos), []
                     for i, key in enumerate(keys):
                         modifiers, code = _native(combos[key])
-                        # 0x4000: bez powtarzania przy przytrzymaniu
+                        # 0x4000: no repeating while held down
                         if not user32.RegisterHotKey(None, i, modifiers | 0x4000, code):
                             failed.append(key)
                     self.replies.put(failed)
@@ -178,7 +180,7 @@ else:
     def copy_image(im):
         bmp = io.BytesIO()
         im.convert("RGB").save(bmp, "BMP")
-        data = bmp.getvalue()[14:]  # CF_DIB to BMP bez nagłówka pliku
+        data = bmp.getvalue()[14:]  # CF_DIB is a BMP without the file header
         user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
         kernel32.GlobalAlloc.argtypes, kernel32.GlobalAlloc.restype = [wintypes.UINT, ctypes.c_size_t], ctypes.c_void_p
         kernel32.GlobalLock.argtypes, kernel32.GlobalLock.restype = [ctypes.c_void_p], ctypes.c_void_p
@@ -187,25 +189,25 @@ else:
         user32.SetClipboardData.argtypes, user32.SetClipboardData.restype = [wintypes.UINT, ctypes.c_void_p], ctypes.c_void_p
         memory = kernel32.GlobalAlloc(2, len(data))  # GMEM_MOVEABLE
         if not memory:
-            raise OSError("brak pamięci na schowek")
+            raise OSError(tr("not enough memory for the clipboard"))
         ctypes.memmove(kernel32.GlobalLock(memory), data, len(data))
         kernel32.GlobalUnlock(memory)
-        for _ in range(10):  # schowek bywa przez chwilę zajęty przez inny program
+        for _ in range(10):  # the clipboard can be briefly held by another program
             if user32.OpenClipboard(None):
                 break
             time.sleep(0.05)
         else:
             kernel32.GlobalFree(memory)
-            raise OSError("schowek jest zajęty")
+            raise OSError(tr("the clipboard is busy"))
         user32.EmptyClipboard()
-        done = user32.SetClipboardData(8, memory)  # od teraz pamięć należy do systemu
+        done = user32.SetClipboardData(8, memory)  # from now on the system owns the memory
         user32.CloseClipboard()
         if not done:
             kernel32.GlobalFree(memory)
-            raise OSError("schowek odrzucił obraz")
+            raise OSError(tr("the clipboard rejected the image"))
 
     def screens():
-        """Prostokąty monitorów (x0, y0, x1, y1) w pikselach."""
+        """Monitor rectangles (x0, y0, x1, y1) in pixels."""
         found = []
 
         @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HANDLE, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
@@ -218,7 +220,7 @@ else:
         return found
 
     def single_instance(on_second_start):
-        """False, jeśli Dumpy już działa; tamta kopia dostaje wtedy on_second_start."""
+        """False if Dumpy is already running; that copy then gets on_second_start."""
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel32.CreateEventW.restype = wintypes.HANDLE
         kernel32.SetEvent.argtypes = [wintypes.HANDLE]

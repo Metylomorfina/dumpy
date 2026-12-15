@@ -1,7 +1,7 @@
-"""Nakładka do zrzutu obszaru: zaznaczanie, rysowanie, kopiowanie i zapis.
+"""Area screenshot overlay: selecting, drawing, copying and saving.
 
-Editor opisuje ekran listą prostych kształtów (linia, wielokąt, tekst). Tę samą listę rysuje nakładka
-(na macOS natywny widok, bo Tk nie pokazuje obrazu w rozdzielczości Retina) i render() na gotowym zrzucie.
+Editor describes the screen as a list of simple shapes (line, polygon, text). The same list is drawn by the overlay
+(a native view on macOS, because Tk cannot show images at Retina resolution) and by render() on the final screenshot.
 """
 import math
 import sys
@@ -11,22 +11,24 @@ from tkinter import font as tkfont
 
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
+from lang import tr
+
 MAC = sys.platform == "darwin"
-TOOLS = {"pen": "Pióro", "line": "Linia", "arrow": "Strzałka", "rect": "Ramka", "marker": "Zakreślacz",
-         "text": "Tekst"}
+TOOLS = {"pen": "Pen", "line": "Line", "arrow": "Arrow", "rect": "Rectangle", "marker": "Highlighter",
+         "text": "Text"}
 MOD = "Cmd" if MAC else "Ctrl"
-HINTS = TOOLS | {"color": "Kolor", "undo": f"Cofnij ({MOD}+Z)", "copy": f"Kopiuj ({MOD}+C)",
-                 "save": f"Zapisz ({MOD}+S lub Enter)", "cancel": "Zamknij (Esc)"}
+HINTS = TOOLS | {"color": "Color", "undo": "Undo ({}+Z)", "copy": "Copy ({}+C)",
+                 "save": "Save ({}+S or Enter)", "cancel": "Close (Esc)"}
 SIDE = [*TOOLS, "color", "undo"]
 BOTTOM = ["copy", "save", "cancel"]
 PANEL, HOVER, TEXT = "#1e1e1e", "#404040", "#ffffff"
-B, PAD, GAP = 32, 5, 10  # przycisk, margines w panelu, odstęp od zaznaczenia
+B, PAD, GAP = 32, 5, 10  # button, panel padding, gap from the selection
 COLORS = ["#e53935", "#fb8c00", "#fdd835", "#43a047", "#1e88e5", "#8e24aa", "#000000", "#ffffff"]
 COMMANDS = {"z": "undo", "c": "copy", "s": "save", "a": "all", "x": "cancel"}
 
 
 def arc(x, y, r, start, end):
-    """Punkty łuku; kąty w stopniach, zgodnie z ruchem wskazówek zegara od godziny trzeciej."""
+    """Points of an arc; angles in degrees, clockwise from three o'clock."""
     steps = max(2, round(abs(end - start) / 15))
     return tuple(v for i in range(steps + 1) for a in [math.radians(start + (end - start) * i / steps)]
                  for v in (x + r * math.cos(a), y + r * math.sin(a)))
@@ -37,7 +39,7 @@ def rounded(x0, y0, x1, y1, r):
             *arc(x1 - r, y1 - r, r, 0, 90), *arc(x0 + r, y1 - r, r, 90, 180), x0, y0 + r)
 
 
-ICONS = {  # łamane na siatce 32×32
+ICONS = {  # polylines on a 32×32 grid
     "pen": [(9.5, 22.5, 10.7, 18, 19.5, 9.2, 22.8, 12.5, 14, 21.3, 9.5, 22.5), (17.3, 11.4, 20.6, 14.7)],
     "line": [(10, 22, 22, 10)],
     "arrow": [(10, 22, 22, 10), (14.5, 10, 22, 10, 22, 17.5)],
@@ -52,8 +54,8 @@ ICONS = {  # łamane na siatce 32×32
 }
 
 
-# --- kształty: ("line", punkty, kolor, grubość, krycie), ("poly", punkty, kolor),
-# ("text", (x, y), kolor, rozmiar, tekst) pisany przez użytkownika, ("ui", ...) tak samo, ale czcionką systemu
+# --- shapes: ("line", points, color, width, opacity), ("poly", points, color),
+# ("text", (x, y), color, size, text) typed by the user, ("ui", ...) the same but in the system font
 def shapes(tool, color, points, text, u):
     (x0, y0), (x1, y1) = points[0], points[-1]
     if tool == "text":
@@ -84,9 +86,9 @@ def bounds(shape):
 
 
 def shape_mask(shape, k, box):
-    """Wygładzona maska kształtu w prostokącie box (piksele)."""
+    """Anti-aliased mask of a shape within box (pixels)."""
     kind, points, _, *rest = shape
-    n = 4  # nadpróbkowanie
+    n = 4  # supersampling
     x0, y0, x1, y1 = box
     mask = Image.new("L", ((x1 - x0) * n, (y1 - y0) * n))
     d = ImageDraw.Draw(mask)
@@ -97,13 +99,13 @@ def shape_mask(shape, k, box):
     width, alpha = rest
     d.line(xy, fill=255, width=round(width * k * n))
     r = width * k * n / 2
-    for x, y in xy:  # zaokrąglone końce i załamania
+    for x, y in xy:  # round caps and joins
         d.ellipse((x - r, y - r, x + r, y + r), fill=255)
     return mask.reduce(n).point(lambda v: round(v * alpha))
 
 
 def render(im, shape_list, k, box):
-    """Wycina box (współrzędne nakładki, k pikseli na jednostkę) i nanosi kształty; reszta pikseli bez zmian."""
+    """Crops box (overlay coordinates, k pixels per unit) and paints the shapes; other pixels stay unchanged."""
     left, top, right, bottom = (round(v * k) for v in box)
     out = im.crop((left, top, right, bottom)).convert("RGB")
     for shape in shape_list:
@@ -129,9 +131,9 @@ def render(im, shape_list, k, box):
 
 
 def place_bars(box, screen, side, bottom, gap):
-    """Lewe górne rogi panelu bocznego i dolnego: przy zaznaczeniu, na ekranie, nigdy na sobie.
+    """Top-left corners of the side and bottom panels: next to the selection, on screen, never overlapping.
 
-    side, bottom: (szerokość, wysokość) paneli.
+    side, bottom: (width, height) of the panels.
     """
     _, _, x1, y1 = box
     sx0, sy0, sx1, sy1 = screen
@@ -145,9 +147,9 @@ def place_bars(box, screen, side, bottom, gap):
 class Editor:
     def __init__(self, surface, size, screens, u, on_done):
         self.surface, self.size, self.screens, self.u, self.on_done = surface, size, screens, u, on_done
-        self.raw = None  # zaznaczenie w trakcie przeciągania może być odwrócone, box() je porządkuje
+        self.raw = None  # the selection can be inverted while dragging, box() puts it in order
         self.tool, self.color = None, COLORS[0]
-        self.items = []  # [narzędzie, kolor, punkty, tekst]
+        self.items = []  # [tool, color, points, text]
         self.typing = self.dragging = self.hover = None
         self.palette = False
         self.refresh()
@@ -161,9 +163,9 @@ class Editor:
     def annotations(self):
         return [s for item in self.items for s in shapes(*item, self.u)]
 
-    # --- wygląd ---
+    # --- appearance ---
     def layout(self):
-        """(prostokąty paneli, {nazwa: lewy górny róg przycisku}); puste bez zaznaczenia i w trakcie przeciągania."""
+        """(panel rectangles, {name: top-left corner of the button}); empty without a selection and while dragging."""
         if not self.raw or self.dragging:
             return [], {}
         b, pad, gap, box = B * self.u, PAD * self.u, GAP * self.u, self.box()
@@ -176,7 +178,7 @@ class Editor:
         side, bottom = (thin, len(SIDE) * b + 4 * pad), (len(BOTTOM) * b + 2 * pad, thin)
         (sx, sy), (bx, by) = place_bars(box, max(self.screens, key=overlap), side, bottom, gap)
         panels = [(sx, sy, sx + side[0], sy + side[1]), (bx, by, bx + bottom[0], by + bottom[1])]
-        # kolor i cofanie są oddzielone od narzędzi
+        # color and undo are separated from the tools
         found = {name: (sx + pad, sy + pad + i * b + (2 * pad if i >= len(TOOLS) else 0))
                  for i, name in enumerate(SIDE)}
         found |= {name: (bx + pad + i * b, by + pad) for i, name in enumerate(BOTTOM)}
@@ -231,7 +233,7 @@ class Editor:
         if self.typing:
             x, y = self.typing[2][0]
             _, _, _, ty = bounds(("text", (x, y), "", 20 * u, self.typing[3]))
-            out.append(("line", (x - 5 * u, y, x - 5 * u, ty), TEXT, 2 * u, 1))  # znak, że trwa pisanie
+            out.append(("line", (x - 5 * u, y, x - 5 * u, ty), TEXT, 2 * u, 1))  # shows that typing is in progress
         panels, buttons = self.layout()
         for panel in panels:
             out += self.panel(*panel)
@@ -243,9 +245,10 @@ class Editor:
             out += self.button(name, x, y)
         if self.hover in HINTS and self.hover in buttons and not (self.hover == "color" and self.palette):
             x, y = buttons[self.hover]
-            width = self.label_width(HINTS[self.hover])
+            hint = tr(HINTS[self.hover]).format(MOD)
+            width = self.label_width(hint)
             x, y = (x - width - 14 * u, y + 3 * u) if self.hover in SIDE else (x + 16 * u - width / 2, y - 40 * u)
-            out += self.label(min(max(x, 4 * u), self.size[0] - width - 4 * u), max(y, 4 * u), HINTS[self.hover])
+            out += self.label(min(max(x, 4 * u), self.size[0] - width - 4 * u), max(y, 4 * u), hint)
         return out
 
     def label_width(self, text):
@@ -260,22 +263,22 @@ class Editor:
         self.surface.shade(self.box() or (0, 0, 0, 0))
         self.surface.draw(self.scene())
 
-    # --- mysz ---
+    # --- mouse ---
     def clamp(self, p, box=None):
         if box:
             return min(max(p[0], box[0]), box[2]), min(max(p[1], box[1]), box[3])
-        # ostatni piksel ekranu ma dać się objąć, a mysz dochodzi tylko do rozmiar - 1
+        # the last pixel of the screen must be selectable, but the mouse only reaches size - 1
         return tuple(size if v >= size - 1 else max(v, 0) for v, size in zip(p, self.size))
 
     def button_at(self, p):
         b, found = B * self.u, None
         for name, (x, y) in self.buttons().items():
             if x <= p[0] < x + b and y <= p[1] < y + b:
-                found = name  # paleta jest ostatnia, czyli na wierzchu
+                found = name  # the palette is last, so it is on top
         return found
 
     def zone(self, p):
-        """Krawędzie pod myszą (np. "rb"), "in" w środku, "" poza zaznaczeniem."""
+        """Edges under the mouse (e.g. "rb"), "in" inside, "" outside the selection."""
         if not self.raw:
             return ""
         x0, y0, x1, y1 = self.box()
@@ -309,7 +312,7 @@ class Editor:
             self.click(name)
             return
         if any(x0 <= p[0] <= x1 and y0 <= p[1] <= y1 for x0, y0, x1, y1 in self.layout()[0]):
-            return  # margines panelu
+            return  # panel padding
         self.end_typing()
         self.palette = False
         zone = self.zone(p)
@@ -356,16 +359,16 @@ class Editor:
                 self.items.pop()
         elif self.dragging:
             self.raw = list(self.box())
-            if min(self.raw[2] - self.raw[0], self.raw[3] - self.raw[1]) < 3:  # kliknięcie bez przeciągnięcia
+            if min(self.raw[2] - self.raw[0], self.raw[3] - self.raw[1]) < 3:  # a click without dragging
                 self.raw = None
         self.dragging = None
         self.refresh()
 
-    # --- polecenia ---
+    # --- commands ---
     def click(self, name):
         self.end_typing()
         if name in TOOLS:
-            self.tool = None if self.tool == name else name  # ponowne kliknięcie wraca do przesuwania
+            self.tool = None if self.tool == name else name  # clicking again goes back to moving
         if name in COLORS:
             self.color = name
         self.palette = name == "color" and not self.palette
@@ -411,7 +414,7 @@ class Editor:
 
 
 def changed(old, new):
-    """Ile początkowych kształtów zostaje bez zmian."""
+    """How many leading shapes stay unchanged."""
     same = 0
     while same < min(len(old), len(new)) and old[same] == new[same]:
         same += 1
@@ -419,7 +422,7 @@ def changed(old, new):
 
 
 def outside(area, hole):
-    """Cztery prostokąty: area bez hole."""
+    """Four rectangles: area without hole."""
     x0, y0, x1, y1 = area
     hx0, hx1 = (min(max(x, x0), x1) for x in hole[::2])
     hy0, hy1 = (min(max(y, y0), y1) for y in hole[1::2])
@@ -446,7 +449,7 @@ if MAC:
             return True
 
         def hitTest_(self, _):
-            return None  # mysz obsługuje okno Tk pod spodem
+            return None  # the Tk window underneath handles the mouse
 
         def drawRect_(self, dirty):
             x, y, w, h = dirty.origin.x, dirty.origin.y, dirty.size.width, dirty.size.height
@@ -478,22 +481,22 @@ if MAC:
     class Surface:
         def __init__(self, top, im, size, path):
             self.size, self.scale = size, im.width / size[0]
-            title = f"Dumpy {top}"  # zamknięte okna zostają jeszcze na liście, więc tytuł musi być inny za każdym razem
+            title = f"Dumpy {top}"  # closed windows stay on the list for a while, so the title has to differ every time
             top.title(title)
             top.update_idletasks()
             self.window = next(w for w in NSApp.windows() if w.title() == title)
-            self.window.setLevel_(NSStatusWindowLevel + 1)  # nad górnym paskiem i Dockiem
-            self.window.setCollectionBehavior_(1 | 1 << 8)  # wszystkie biurka, także pełny ekran
+            self.window.setLevel_(NSStatusWindowLevel + 1)  # above the menu bar and the Dock
+            self.window.setCollectionBehavior_(1 | 1 << 8)  # all desktops, also full screen
             frame = NSMakeRect(0, 0, *size)
             picture = NSImageView.alloc().initWithFrame_(frame)
-            picture.setImageScaling_(1)  # na całe okno
+            picture.setImageScaling_(1)  # fill the whole window
             picture.setImage_(NSImage.alloc().initWithContentsOfFile_(str(path)))
             self.drawing = Drawing.alloc().initWithFrame_(frame)
             self.drawing.shapes = []
             self.shades = []
             for _ in range(4):
                 box = NSBox.alloc().initWithFrame_(NSMakeRect(0, 0, 0, 0))
-                box.setBoxType_(4)  # zwykły prostokąt z wypełnieniem
+                box.setBoxType_(4)  # plain filled rectangle
                 box.setBorderWidth_(0)
                 box.setFillColor_(NSColor.colorWithWhite_alpha_(0, .5))
                 self.shades.append(box)
@@ -532,13 +535,13 @@ else:
             self.hole = (0, 0, 0, 0)
             self.canvas.create_image(0, 0, image=self.view, anchor="nw")
             self.shapes, self.ids = [], []
-            self.layer = lru_cache(300)(self.layer)  # te same przyciski wracają przy każdym ruchu myszy
+            self.layer = lru_cache(300)(self.layer)  # the same buttons come back with every mouse move
 
         def text_width(self, text, size):
             return tkfont.Font(self.canvas, ("Segoe UI", -round(size))).measure(text)
 
         def shade(self, hole):
-            # podmieniane są tylko paski, które weszły do zaznaczenia albo z niego wyszły, więc jest to szybkie
+            # only strips that entered or left the selection are replaced, which makes this fast
             hole = tuple(round(v) for v in hole)
             for source, parts in ((self.dark, outside(self.hole, hole)), (self.bright, outside(hole, self.hole))):
                 for x0, y0, x1, y1 in parts:
@@ -554,14 +557,14 @@ else:
             self.shapes = shapes
 
         def add(self, shape):
-            """(id, obraz): obraz trzeba trzymać, bo Tk go nie przechowuje."""
+            """(id, image): the image has to be kept, because Tk does not store it."""
             kind, points, color, *rest = shape
             if kind in ("text", "ui"):
                 font = "Segoe UI" if kind == "ui" else "Arial"
                 return self.canvas.create_text(*points, text=rest[1], fill=color, anchor="nw",
                                                font=(font, -round(rest[0]))), None
             x0, y0, x1, y1 = bounds(shape)
-            # Tk na Windowsie nie wygładza; duże kształty zostają surowe, bo obraz dla nich spowalniałby rysowanie
+            # Tk on Windows has no anti-aliasing; large shapes stay raw, because images for them would slow drawing down
             if (x1 - x0) * (y1 - y0) < 250_000 or kind == "line" and rest[1] < 1:
                 photo = self.layer(shape)
                 return self.canvas.create_image(math.floor(x0), math.floor(y0), image=photo, anchor="nw"), photo
@@ -579,17 +582,17 @@ else:
 
 
 def edit(root, im, origin, size, screens, path=None):
-    """Pokazuje zamrożony ekran im. Zwraca ("save" albo "copy", gotowy obraz) lub None po anulowaniu.
+    """Shows the frozen screen im. Returns ("save" or "copy", final image), or None if cancelled.
 
-    origin i size: położenie nakładki we współrzędnych Tk, screens: prostokąty ekranów względem origin,
-    path: plik z im (potrzebny tylko na macOS).
+    origin and size: overlay position in Tk coordinates, screens: screen rectangles relative to origin,
+    path: file with im (needed only on macOS).
     """
     result = []
     previous = NSWorkspace.sharedWorkspace().frontmostApplication() if MAC else None
     top = tk.Toplevel(root, bg="black")
     try:
         top.withdraw()
-        if MAC:  # overrideredirect na macOS odbiera oknu klawiaturę
+        if MAC:  # overrideredirect on macOS takes the keyboard away from the window
             root.tk.call("wm", "attributes", top, "-stylemask", "")
         else:
             top.overrideredirect(True)
@@ -622,11 +625,11 @@ def edit(root, im, origin, size, screens, path=None):
         top.focus_force()
         root.wait_window(top)
     except BaseException:
-        top.destroy()  # pełnoekranowa nakładka nie może zostać po błędzie
+        top.destroy()  # a full-screen overlay must not stay after an error
         raise
     finally:
         if previous:
             previous.activateWithOptions_(0)
-    if result in ([], ["cancel"]):  # [] po zamknięciu aplikacji w trakcie
+    if result in ([], ["cancel"]):  # [] when the app was closed in the meantime
         return None
     return result[0], render(im, editor.annotations(), surface.scale, editor.box())

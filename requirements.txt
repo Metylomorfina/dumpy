@@ -4,3 +4,6 @@ pyobjc-framework-Cocoa; sys_platform == "darwin"
 tkinterdnd2>=0.7; sys_platform == "win32"
 pystray>=0.19; sys_platform == "win32"
 pillow-heif>=1.1
+pyobjc-framework-ScreenCaptureKit; sys_platform == "darwin"
+pyobjc-framework-AVFoundation; sys_platform == "darwin"
+pyobjc-framework-libdispatch; sys_platform == "darwin"

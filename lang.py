@@ -1,0 +1,128 @@
+"""Interface language. Texts in the code are in English, PL holds their Polish translations."""
+import sys
+
+LANGUAGES = {"pl": "Polski", "en": "English"}
+current = "en"
+
+PL = {
+    # settings window
+    "General": "Ogólne",
+    "Shortcuts": "Skróty",
+    "Full screen": "Cały ekran",
+    "Select area": "Zaznacz obszar",
+    "Record": "Nagrywaj",
+    "Stop": "Stop",
+    "Screenshots": "Zrzuty",
+    "Recordings": "Nagrania",
+    "vs. PNG": "wobec PNG",
+    "vs. raw": "wobec surowego",
+    "quality loss": "strata",
+    "encoding time": "czas kodowania",
+    "Sound": "Dźwięk",
+    "computer": "z komputera",
+    "microphone": "z mikrofonu",
+    "Save to": "Zapis w",
+    "Change…": "Zmień…",
+    "Start at login": "Uruchamiaj po zalogowaniu",
+    "Check for updates": "Sprawdź aktualizacje",
+    "You can also drag files into the bottom-left corner of the screen.":
+        "Pliki możesz też przeciągnąć w lewy dolny róg ekranu.",
+    # formats
+    "H.264 fast (MKV)": "H.264 szybki (MKV)",
+    "H.264 strong (MKV)": "H.264 mocny (MKV)",
+    "H.264 max (MKV)": "H.264 maks. (MKV)",
+    "none": "brak",
+    "small": "mała",
+    "not visible": "niewidoczna",
+    # menu and shortcuts
+    "Full-screen screenshot": "Zrzut całego ekranu",
+    "Area screenshot": "Zrzut obszaru",
+    "Record screen": "Nagrywaj ekran",
+    "Full-screen screenshot, lossless": "Zrzut całego ekranu bez strat",
+    "Area screenshot, lossless": "Zrzut obszaru bez strat",
+    "Record screen, lossless": "Nagrywaj ekran bez strat",
+    "Stop recording": "Zatrzymaj nagrywanie",
+    "Recording": "Nagrywanie",
+    "Settings…": "Ustawienia…",
+    "Quit Dumpy": "Zakończ Dumpy",
+    "Click a shortcut, then press a new one. Esc cancels.\n“Lossless” ignores the format chosen in the General tab.":
+        "Kliknij skrót, a potem wciśnij nowy. Esc anuluje.\n„Bez strat” działa niezależnie od formatu wybranego w zakładce Ogólne.",
+    "Press a new shortcut…": "Wciśnij nowy skrót…",
+    "Shortcuts used by another program: {}": "Skróty zajęte przez inny program: {}",
+    "{}: add {}": "{}: dodaj {}",
+    "Cmd, Ctrl or Option": "Cmd, Ctrl lub Option",
+    "Ctrl or Alt": "Ctrl lub Alt",
+    "{} is already used in Dumpy": "{} jest już użyty w Dumpy",
+    "{} is used by another program": "{} jest zajęty przez inny program",
+    # editor
+    "Pen": "Pióro",
+    "Line": "Linia",
+    "Arrow": "Strzałka",
+    "Rectangle": "Ramka",
+    "Highlighter": "Zakreślacz",
+    "Text": "Tekst",
+    "Color": "Kolor",
+    "Undo ({}+Z)": "Cofnij ({}+Z)",
+    "Copy ({}+C)": "Kopiuj ({}+C)",
+    "Save ({}+S or Enter)": "Zapisz ({}+S lub Enter)",
+    "Close (Esc)": "Zamknij (Esc)",
+    # messages
+    "Drop here\nto compress": "Upuść tutaj,\naby skompresować",
+    "Saving…": "Zapisuję…",
+    "  (saving more…)": "  (zapisuję kolejne…)",
+    "Saving failed": "Błąd zapisu",
+    "Recording…": "Nagrywam…",
+    "Copied to clipboard": "Skopiowano do schowka",
+    "Compressing, files: {}": "Kompresuję, plików: {}",
+    "{}: would be larger in this format, keeping the original": "{}: w tym formacie byłby większy, zostaje oryginał",
+    ", color {}→8 bits": ", kolor {}→8 bitów",
+    "{}: {:.2f} MB, no sound ({})": "{}: {:.2f} MB, bez dźwięku ({})",
+    "{}: {:.2f} MB, some sound is missing ({})": "{}: {:.2f} MB, brakuje części dźwięku ({})",
+    "New version of Dumpy: {}": "Jest nowa wersja Dumpy: {}",
+    "Update to {}": "Zaktualizuj do {}",
+    "You have the latest version ({})": "Masz najnowszą wersję ({})",
+    "Downloading Dumpy {}…": "Pobieram Dumpy {}…",
+    # errors
+    "Conversion failed, the original stays: {}": "Konwersja nie powiodła się, oryginał zostaje: {}",
+    "This is not a file: {}": "To nie jest plik: {}",
+    "{}: a 16-bit, CMYK or multi-page image would lose data, skipping":
+        "{}: obraz 16-bitowy, CMYK lub wielostronicowy straciłby dane, pomijam",
+    "Could not change the login setting: {}": "Nie udało się zmienić autostartu: {}",
+    "Could not take the screenshot: {}": "Nie udało się zrobić zrzutu: {}",
+    "Could not copy, saving to a file instead: {}": "Nie udało się skopiować, zapisuję do pliku: {}",
+    "Could not start recording: {}": "Nie udało się zacząć nagrywania: {}",
+    "Recording did not start (check the screen recording permission).":
+        "Nagrywanie nie wystartowało (sprawdź uprawnienia do ekranu).",
+    "the clipboard rejected the image": "schowek odrzucił obraz",
+    "the clipboard is busy": "schowek jest zajęty",
+    "not enough memory for the clipboard": "brak pamięci na schowek",
+    "no microphone found": "nie ma mikrofonu",
+    "no speakers or headphones found": "nie ma głośników ani słuchawek",
+    "no permission to use the microphone": "brak zgody na mikrofon",
+    "Dumpy has no permission to use the microphone. Turn it on in System Settings → Privacy & Security → Microphone.":
+        "Dumpy nie ma zgody na mikrofon. Włącz ją w Ustawieniach systemowych → Prywatność i ochrona → Mikrofon.",
+    "Cannot connect to GitHub: {}": "Brak połączenia z GitHubem: {}",
+    "The update has a different signature than this version of Dumpy, so it was not installed.":
+        "Aktualizacja ma inny podpis niż ta wersja Dumpy, więc jej nie instaluję.",
+    "Dumpy cannot write to its own folder, move it somewhere else: {}":
+        "Dumpy nie może zapisywać w swoim folderze, przenieś je w inne miejsce: {}",
+    "The downloaded update is damaged, try again.": "Pobrana aktualizacja jest uszkodzona, spróbuj ponownie.",
+    "The update package is incomplete.": "Paczka z aktualizacją jest niepełna.",
+}
+
+
+def tr(text):
+    return PL[text] if current == "pl" else text
+
+
+def tr_option(text):
+    """Part of a format name; numbers and proper names have no translations."""
+    return PL.get(text, text).replace("approx. ", "ok. ").replace(" to ", " do ") if current == "pl" else text
+
+
+def system_language():
+    if sys.platform == "darwin":
+        from Foundation import NSLocale
+        return "pl" if NSLocale.preferredLanguages()[0].startswith("pl") else "en"
+    import ctypes
+    return "pl" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x15 else "en"

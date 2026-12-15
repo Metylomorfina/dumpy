@@ -1,6 +1,8 @@
-"""Ikona z menu przy zegarze Windowsa. Ten sam interfejs co menubar.MenuBar na macOS."""
+"""Icon with a menu next to the Windows clock. Same interface as menubar.MenuBar on macOS."""
 import pystray
 from PIL import Image, ImageDraw
+
+from lang import tr
 
 
 def draw_icon(recording):
@@ -23,11 +25,11 @@ class MenuBar:
 
         def entry(key, title):
             def text(_):
-                label = "Zatrzymaj nagrywanie" if key == "record" and self.recording else self.titles.get(key, title)
+                label = tr("Stop recording") if key == "record" and self.recording else self.titles.get(key, title)
                 return label + ("\t" + self.hotkeys[key] if key in self.hotkeys else "")
 
             return pystray.MenuItem(
-                text, lambda: on_click(key), default=key == "settings",  # domyślna pozycja = klik w ikonę
+                text, lambda: on_click(key), default=key == "settings",  # default item = clicking the icon
                 enabled=lambda _: not (self.recording and key in
                                        ("full", "region", "full_lossless", "region_lossless", "record_lossless")))
 

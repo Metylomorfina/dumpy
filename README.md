@@ -10,7 +10,7 @@ straight to modern formats: **lossless WebP** for screenshots and **lossless H.2
 and AV1 when you want the smallest file. It lives in the menu bar (macOS) or next to the clock (Windows), needs no
 account, and your captures never leave your computer.
 
-> The app's interface is currently in Polish only. Polish labels are given below where you need them.
+The interface is available in English and Polish.
 
 **Contents:** [Features](#features) · [Installation](#installation) · [Shortcuts](#shortcuts) ·
 [Area screenshots](#area-screenshots) · [Formats](#formats) · [How it works](#how-it-works) ·
@@ -22,6 +22,7 @@ account, and your captures never leave your computer.
 - **Draw before you save:** pen, line, arrow, rectangle, highlighter and text, in eight colors, with undo.
   Save the result to a file or copy it to the clipboard.
 - **Screen recording** at 30 fps, lossless by default, compressed in the background after you stop.
+- **Sound in recordings:** what the computer plays, your microphone, or both mixed together. No virtual audio driver needed.
 - **Drop-to-compress corner:** drag images or videos into the bottom-left corner of the screen and drop them there.
   Dumpy writes a smaller copy and keeps the original. HEIC photos from an iPhone work too.
 - **Know the cost before you choose:** every format shows its expected size, quality loss and encoding time.
@@ -40,7 +41,7 @@ Microsoft signature, so the system shows a warning the first time you open it.
 1. Unzip `Dumpy-macOS-Intel.zip` and move `Dumpy.app` to Applications.
 2. Try to open it, then go to System Settings → Privacy & Security and click "Open Anyway".
 3. When you take the first screenshot, allow screen recording and restart Dumpy. Without this permission screenshots
-   show only the wallpaper.
+   show only the wallpaper. macOS asks about the microphone separately when you turn it on in the settings.
 
 **Windows 10/11, 64-bit** (tested on Windows 11)
 
@@ -69,14 +70,14 @@ the "−" button, or run the command below in Terminal, then allow it again.
 | Ctrl+Shift+7 | area screenshot, always lossless |
 | Ctrl+Shift+8 | start and stop recording, always lossless |
 
-They are the same on both systems (Ctrl, not Cmd, on a Mac). To change one, open the settings ("Ustawienia…" in the
-icon's menu), go to the "Skróty" tab, click the shortcut and press a new one.
+They are the same on both systems (Ctrl, not Cmd, on a Mac). To change one, open the settings from
+the icon's menu, go to the "Shortcuts" tab, click the shortcut and press a new one.
 
-<img src="docs/skroty.png" width="560" alt="Shortcuts tab">
+<img src="docs/shortcuts.png" width="560" alt="Shortcuts tab">
 
 ## Area screenshots
 
-<img src="docs/edytor.png" width="440" alt="Editor on macOS"> <img src="docs/windows.png" width="370" alt="Editor on Windows 11">
+<img src="docs/editor.png" width="440" alt="Editor on macOS"> <img src="docs/windows.png" width="370" alt="Editor on Windows 11">
 
 The screen freezes and dims. Drag to select an area, then adjust it: drag inside to move it, drag an edge or a corner
 to resize it. Pick a tool to draw inside the selection, and click the same tool again to go back to moving.
@@ -101,11 +102,14 @@ The numbers come from a few samples captured on a 4096×2560 screen. Your result
 
 | Recordings | Size compared with the raw recording | Quality loss | Encoding time |
 |---|---|---|---|
-| **H.264 fast, MKV** ("szybki", default) | about −75% | none | 1–2× the recording's length |
-| H.264 strong, MKV ("mocny") | about −80 to −85% | none | 2–4× |
-| H.264 max, MKV ("maks.") | about −90% | none | 4–7× |
+| **H.264 fast, MKV** (default) | about −75% | none | 1–2× the recording's length |
+| H.264 strong, MKV | about −80 to −85% | none | 2–4× |
+| H.264 max, MKV | about −90% | none | 4–7× |
 | VP9, WebM | about −60% | none | 1–2× |
 | AV1, MP4 | about −98% | small | 6–9× |
+
+Sound is stored as lossless FLAC in MKV, Opus 192 kb/s in WebM and AAC 256 kb/s in MP4. WebM does not allow a lossless
+audio format, so with VP9 only the picture is lossless.
 
 **Which one should I pick?** Keep the defaults if you want every pixel intact. Choose AVIF 95 or AV1 if size matters
 more, for example for files you send to others.
@@ -127,6 +131,11 @@ limited to 16383 pixels per side), Dumpy saves a PNG instead of losing the scree
 
 Colors are stored as RGB in the lossless formats, so small colored text does not get the blur typical of ordinary video.
 
+**Sound.** Computer sound comes from ScreenCaptureKit on macOS and WASAPI loopback on Windows, so nothing has to be
+installed. Every piece of sound and every video frame carries a timestamp from the system, and Dumpy lines them up when it
+converts the recording. Gaps are filled with silence, so sound and picture do not drift apart. If a source fails, for example
+because there is no microphone, the video is still saved and a message says what is missing.
+
 **Drop-to-compress corner.** Files dropped in the corner are converted to the formats chosen in the settings.
 
 - The original always stays, and existing files are never overwritten.
@@ -140,8 +149,8 @@ Colors are stored as RGB in the lossless formats, so small colored text does not
 ## Updates
 
 Dumpy looks for a new release when it starts and once a day. If there is one, you see a short message, and
-"Zaktualizuj do…" ("Update to…") appears in the icon's menu and in the settings. Nothing is installed until you click it.
-You can also check yourself with "Sprawdź aktualizacje".
+"Update to…" appears in the icon's menu and in the settings. Nothing is installed until you click it.
+You can also check yourself with "Check for updates".
 
 After the click, Dumpy downloads the package from GitHub, checks its SHA-256 sum (and on macOS that it was signed with the
 same key), finishes any running work, swaps the files and starts again. If the swap fails, the old version comes back.
@@ -154,12 +163,14 @@ Version 1.0 has no updater, so 1.1 has to be downloaded by hand.
 
 - There is no account, no telemetry and no upload. Everything is processed on your computer.
 - The only network traffic is the update check and download, both from GitHub.
+- Computer sound is recorded by default, only while you are recording the screen. The microphone is off until you turn it
+  on. Both switches are in the settings.
 - Files go to `Pictures/Dumpy` (you can change the folder), settings to `.dumpy.json` in your home folder.
 - Compressed photos **keep their metadata, including location**. Keep that in mind before sharing them.
 
 ## Limitations
 
-- Recordings have no sound.
+- Recording computer sound needs macOS 13 or newer. Dumpy uses the default speakers and microphone of the system.
 - macOS records only the main screen; Windows records all screens together.
 - An area is selected on the screen with the mouse on macOS, and across all screens on Windows.
 - The raw recording stays on disk until the conversion ends. Full-screen 4K animation can take 5–6 GB per minute.
@@ -180,7 +191,9 @@ the Python 3.14 installer from python.org.
 |---|---|
 | `app.py` | main program, settings window, formats, encoding, recording |
 | `editor.py` | area selection and drawing |
+| `audio.py` | computer sound and microphone |
 | `corner.py` | drop-to-compress corner |
+| `lang.py` | Polish translation of the interface |
 | `system.py` | shortcuts, clipboard, start at login |
 | `menubar.py`, `tray.py` | icon and menu on macOS and Windows |
 | `update.py` | version number, update check and installation |
@@ -188,7 +201,9 @@ the Python 3.14 installer from python.org.
 Tests:
 
     .venv/bin/python test_app.py
+    .venv/bin/python test_audio.py
     .venv/bin/python test_editor.py
+    .venv/bin/python test_lang.py
     .venv/bin/python test_update.py
 
 Building, separately on each system (needs `pip install pyinstaller`):
