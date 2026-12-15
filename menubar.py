@@ -1,7 +1,7 @@
 """Ikona z menu w górnym pasku macOS."""
 from AppKit import (
-    NSApp, NSBezierPath, NSColor, NSImage, NSMakeRect, NSMenu, NSMenuItem, NSObject, NSStatusBar,
-    NSVariableStatusItemLength)
+    NSApp, NSBezierPath, NSColor, NSEvent, NSImage, NSMakeRect, NSMenu, NSMenuItem, NSObject, NSPointInRect,
+    NSScreen, NSStatusBar, NSVariableStatusItemLength)
 
 
 def draw_logo(rect):
@@ -61,8 +61,11 @@ class MenuBar:
     def set_recording(self, on):
         self.status.button().setImage_(self.stop if on else self.logo)
         self.items["record"].setTitle_("Zatrzymaj nagrywanie" if on else "Nagrywaj ekran")
-        for key in ("full", "region"):
+        for key in ("full", "region", "full_lossless", "region_lossless", "record_lossless"):
             self.items[key].setEnabled_(not on)
+
+    def set_title(self, key, title):
+        self.items[key].setTitle_(title)
 
     def set_hotkeys(self, combos):
         masks = {"Shift": 1 << 17, "Ctrl": 1 << 18, "Option": 1 << 19, "Cmd": 1 << 20}
@@ -79,3 +82,12 @@ class MenuBar:
 def activate():
     """Bez ikony w Docku okna otwierałyby się pod innymi aplikacjami."""
     NSApp.activateIgnoringOtherApps_(True)
+
+
+def mouse_screen():
+    """(x, y, szerokość, wysokość) ekranu z myszą, liczone od lewego górnego rogu głównego ekranu."""
+    screens = NSScreen.screens()
+    mouse = NSEvent.mouseLocation()
+    f = next((s for s in screens if NSPointInRect(mouse, s.frame())), screens[0]).frame()
+    top = screens[0].frame().size.height - f.origin.y - f.size.height
+    return tuple(int(v) for v in (f.origin.x, top, f.size.width, f.size.height))

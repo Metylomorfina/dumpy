@@ -5,17 +5,20 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, font as tkfont, messagebox, ttk
 
 import imageio_ffmpeg
 import pillow_heif
 from PIL import Image, ImageGrab
 
+import editor
 import system
+import update
 from corner import Corner
 
 pillow_heif.register_heif_opener()
@@ -23,13 +26,14 @@ pillow_heif.register_heif_opener()
 MAC = sys.platform == "darwin"
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 if MAC:
-    from menubar import MenuBar, activate
+    from menubar import MenuBar, activate, mouse_screen
 else:
     from tray import MenuBar
 NO_WINDOW = 0 if MAC else subprocess.CREATE_NO_WINDOW
 # konwersja w tle z niskim priorytetem, żeby nie spowalniała komputera
 NICE = ["nice", "-n", "10"] if MAC else []
 LOW_PRIORITY = 0 if MAC else subprocess.BELOW_NORMAL_PRIORITY_CLASS
+MUTED = "systemSecondaryLabelColor" if MAC else "#5c6666"
 CONFIG = Path.home() / ".dumpy.json"
 
 # Prognozy to pomiary z ekranu 4096×2560 (macOS, i7-9750H): zrzuty względem PNG, nagrania względem
@@ -68,12 +72,21 @@ def load_config():
                 cfg[key] = value
         hotkeys = {k: c for k, c in saved.get("hotkeys", {}).items()
                    if k in cfg["hotkeys"] and system.valid_combo(c)}
-        merged = cfg["hotkeys"] | hotkeys
-        if len(set(merged.values())) == len(merged):
-            cfg["hotkeys"] = merged
+        if len(set(hotkeys.values())) == len(hotkeys):
+            # akcja dodana w nowszej wersji nie może odebrać skrótu ustawionego przez użytkownika
+            free = [c for c in cfg["hotkeys"].values() if c not in hotkeys.values()]
+            for k, default in cfg["hotkeys"].items():
+                if k not in hotkeys:
+                    hotkeys[k] = free.pop(free.index(default) if default in free else 0)
+            cfg["hotkeys"] = {k: hotkeys[k] for k in cfg["hotkeys"]}
     except (OSError, ValueError, AttributeError):
         pass
     return cfg
+
+
+def lossless(formats, chosen):
+    """Wybrany format, jeśli jest bezstratny, w przeciwnym razie pierwszy bezstratny."""
+    return chosen if "bez strat" in chosen else next(iter(formats))
 
 
 def new_path(folder, ext):
@@ -204,39 +217,57 @@ class App:
         f = ttk.Frame(tabs, padding=16)
         tabs.add(f, text="Ogólne")
         tabs.add(self.hotkeys_tab(tabs), text="Skróty")
+        capture = ttk.Frame(f)
+        capture.grid(row=0, column=0, columnspan=4, sticky="ew")
         self.buttons = [
-            ttk.Button(f, text="Cały ekran", command=lambda: self.shoot(self.grab_full)),
-            ttk.Button(f, text="Zaznacz obszar", command=lambda: self.shoot(self.grab_region)),
+            ttk.Button(capture, text="Cały ekran", command=lambda: self.shoot(self.grab_full)),
+            ttk.Button(capture, text="Zaznacz obszar", command=lambda: self.shoot(self.grab_region)),
         ]
-        self.rec_button = ttk.Button(f, text="Nagrywaj", command=self.toggle_recording)
+        self.rec_button = ttk.Button(capture, text="Nagrywaj", command=self.toggle_recording)
         for i, b in enumerate([*self.buttons, self.rec_button]):
-            b.grid(row=0, column=i, padx=4, pady=(0, 12), sticky="ew")
-        for row, key, label, options in (
-                (1, "image", "Zrzuty (wobec PNG)", IMAGE),
-                (2, "video", "Nagrania (wobec surowych)", VIDEO)):
-            ttk.Label(f, text=label).grid(row=row, column=0, sticky="w", padx=4)
-            box = ttk.Combobox(f, values=list(options), state="readonly", width=52)
-            box.set(self.cfg[key])
-            box.bind("<<ComboboxSelected>>", lambda e, k=key: self.set_config(k, e.widget.get()))
-            box.grid(row=row, column=1, columnspan=2, pady=3, sticky="ew")
-        ttk.Button(f, text="Folder…", command=self.pick_folder).grid(row=3, column=0, padx=4, sticky="ew")
-        self.folder = ttk.Label(f, text=self.cfg["folder"], wraplength=360)
-        self.folder.grid(row=3, column=1, columnspan=2, sticky="w")
-        self.status = ttk.Label(root, text="Pliki możesz też przeciągnąć w lewy dolny róg ekranu.", wraplength=480)
+            capture.columnconfigure(i, weight=1, uniform="capture")
+            b.grid(row=0, column=i, padx=(3 * i, 6 - 3 * i), sticky="ew")  # równa szerokość i równe brzegi
+        self.format_table(f, 1, "image", "Zrzuty", IMAGE, ("wobec PNG", "strata"))
+        self.format_table(f, 10, "video", "Nagrania", VIDEO, ("wobec surowego", "strata", "czas kodowania"))
+        f.columnconfigure(3, weight=1)
+
+        ttk.Separator(f).grid(row=20, column=0, columnspan=4, sticky="ew", pady=(16, 12))
+        saving = ttk.Frame(f)
+        saving.grid(row=21, column=0, columnspan=4, sticky="ew")
+        saving.columnconfigure(1, weight=1)
+        ttk.Label(saving, text="Zapis w").grid(row=0, column=0, sticky="w", padx=(0, 8))
+        self.folder = ttk.Label(saving, text=self.cfg["folder"], wraplength=300, foreground=MUTED)
+        self.folder.grid(row=0, column=1, sticky="w")
+        ttk.Button(saving, text="Zmień…", command=self.pick_folder).grid(row=0, column=2, sticky="e", padx=(8, 0))
         self.autostart = tk.BooleanVar(value=system.autostart_enabled())
         box = ttk.Checkbutton(f, text="Uruchamiaj po zalogowaniu", variable=self.autostart,
                               command=self.toggle_autostart)
-        box.grid(row=4, column=0, columnspan=3, sticky="w", padx=4, pady=(12, 0))
+        box.grid(row=22, column=0, columnspan=4, sticky="w", pady=(8, 0))
         if not getattr(sys, "frozen", False):  # z kodu nie ma czego wpisać do autostartu
             box.state(["disabled"])
+        self.release = None  # znalezione nowsze wydanie
+        self.updating = False
+        self.update_results = queue.Queue()
+        self.update_button = ttk.Button(f, text="Sprawdź aktualizacje", command=self.update_clicked)
+        self.update_button.grid(row=23, column=3, sticky="e", pady=(12, 0))
+        ttk.Label(f, text=f"Dumpy {update.VERSION}", foreground=MUTED).grid(
+            row=23, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        if not getattr(sys, "frozen", False):  # z kodu aktualizuje się gitem
+            self.update_button.state(["disabled"])
+        self.status = ttk.Label(root, text="Pliki możesz też przeciągnąć w lewy dolny róg ekranu.", wraplength=480,
+                                foreground=MUTED)
         self.status.grid(sticky="w", padx=16, pady=12)
         root.protocol("WM_DELETE_WINDOW", self.hide_window)
         self.clicks = clicks  # menu i skróty klawiszowe, obsługuje je tick
         self.actions = {
             "full": lambda: self.shoot(self.grab_full), "region": lambda: self.shoot(self.grab_region),
-            "record": self.toggle_recording, "settings": self.show_window, "quit": self.close}
+            "record": self.toggle_recording,
+            "full_lossless": lambda: self.shoot(self.grab_full, True),
+            "region_lossless": lambda: self.shoot(self.grab_region, True),
+            "record_lossless": lambda: self.toggle_recording(True), "settings": self.show_window,
+            "update": self.update_clicked, "quit": self.close}
         self.menubar = MenuBar(self.clicks.put, [
-            *self.HOTKEY_ACTIONS.items(), None, ("settings", "Ustawienia…"), None, ("quit", "Zakończ Dumpy")])
+            *self.HOTKEY_ACTIONS.items(), None, ("settings", "Ustawienia…"), ("update", "Sprawdź aktualizacje"), None, ("quit", "Zakończ Dumpy")])
         if CONFIG.exists():
             root.withdraw()
         else:  # pierwsze uruchomienie: pokaż okno, bo samej ikony łatwo nie zauważyć
@@ -254,20 +285,48 @@ class App:
         self.drops = queue.Queue()  # upuszczenie przychodzi spoza pętli Tk, obsługuje je tick
         self.corner = Corner(root, self.drops.put)
         self.tick()
+        if getattr(sys, "frozen", False):
+            self.check_daily()
 
-    HOTKEY_ACTIONS = {"full": "Zrzut całego ekranu", "region": "Zrzut obszaru", "record": "Nagrywaj ekran"}
+    def format_table(self, f, row, key, title, options, columns):
+        """Wybór formatu; kolumny pochodzą z nazwy: "nazwa: rozmiar, strata, czas"."""
+        bold = tkfont.nametofont("TkDefaultFont").copy()
+        bold.configure(weight="bold")
+        self.fonts = [*getattr(self, "fonts", []), bold]  # Tk gubi czcionkę bez referencji
+        choice = tk.StringVar(value=self.cfg[key])
+        setattr(self, f"{key}_choice", choice)
+        ttk.Label(f, text=title, font=bold).grid(row=row, column=0, sticky="w", pady=(18, 4))
+        for i, text in enumerate(columns, 1):
+            ttk.Label(f, text=text, foreground=MUTED).grid(row=row, column=i, sticky="w", padx=(16, 0), pady=(18, 4))
+        for r, option in enumerate(options, row + 1):
+            name, rest = option.split(": ")
+            ttk.Radiobutton(f, text=" " + name, value=option, variable=choice,
+                            command=lambda: self.set_config(key, choice.get())).grid(row=r, column=0, sticky="w", pady=2)
+            for i, text in enumerate(rest.split(", "), 1):
+                label = ttk.Label(f, text={"bez strat": "brak"}.get(
+                    text, text.removeprefix("strata ").removeprefix("czas ")))
+                label.grid(row=r, column=i, sticky="w", padx=(16, 0))
+                label.bind("<Button-1>", lambda e, o=option: (choice.set(o), self.set_config(key, o)))
+
+    HOTKEY_ACTIONS = {"full": "Zrzut całego ekranu", "region": "Zrzut obszaru", "record": "Nagrywaj ekran",
+                      "full_lossless": "Zrzut całego ekranu bez strat", "region_lossless": "Zrzut obszaru bez strat",
+                      "record_lossless": "Nagrywaj ekran bez strat"}
 
     def hotkeys_tab(self, parent):
         f = ttk.Frame(parent, padding=16)
         self.capturing = None
         self.hotkey_buttons = {}
+        f.columnconfigure(0, weight=1)
         for row, (key, title) in enumerate(self.HOTKEY_ACTIONS.items()):
-            ttk.Label(f, text=title).grid(row=row, column=0, sticky="w", padx=(4, 24), pady=3)
-            b = ttk.Button(f, text=self.cfg["hotkeys"][key], width=28, command=lambda k=key: self.start_capture(k))
-            b.grid(row=row, column=1, pady=3)
+            gap = (18 if row == 3 else 4, 4)  # odstęp przed grupą „bez strat”
+            ttk.Label(f, text=title).grid(row=row, column=0, sticky="w", padx=(0, 24), pady=gap)
+            b = ttk.Button(f, text=self.cfg["hotkeys"][key], width=20, command=lambda k=key: self.start_capture(k))
+            b.grid(row=row, column=1, pady=gap, sticky="e")
             self.hotkey_buttons[key] = b
-        ttk.Label(f, text="Kliknij skrót, a potem wciśnij nowy. Esc anuluje.").grid(
-            row=3, column=0, columnspan=2, sticky="w", padx=4, pady=(12, 0))
+        ttk.Label(f, text="Kliknij skrót, a potem wciśnij nowy. Esc anuluje.\n"
+                          "„Bez strat” działa niezależnie od formatu wybranego w zakładce Ogólne.",
+                  foreground=MUTED).grid(
+            row=len(self.HOTKEY_ACTIONS), column=0, columnspan=2, sticky="w", pady=(18, 0))
         self.root.bind("<KeyPress>", self.capture_key)
         self.root.bind("<FocusOut>", lambda e: e.widget is self.root and self.end_capture())
         return f
@@ -347,6 +406,64 @@ class App:
             self.set_config("folder", folder)
             self.folder["text"] = folder
 
+    # --- aktualizacje ---
+    def check_daily(self):
+        self.check_update(False)
+        self.root.after(24 * 3600 * 1000, self.check_daily)
+
+    def check_update(self, manual):
+        self.run_update(update.available, lambda release: self.update_found(release, manual),
+                        self.error if manual else lambda _: None)  # bez sieci nie zawracamy głowy przy starcie
+
+    def run_update(self, fn, on_result, on_error):
+        if self.updating:
+            return
+        self.updating = True
+
+        def work():
+            try:
+                result = fn()
+            except Exception as e:
+                self.update_results.put((on_error, str(e)))
+            else:
+                self.update_results.put((on_result, result))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def update_found(self, release, manual):
+        self.release = release
+        if release:
+            title = f"Zaktualizuj do {release['version']}"
+            self.update_button["text"] = title
+            self.menubar.set_title("update", title)
+            self.announce(f"Jest nowa wersja Dumpy: {release['version']}")
+        elif manual:
+            self.announce(f"Masz najnowszą wersję ({update.VERSION})")
+
+    def announce(self, text):
+        self.status["text"] = text
+        if not self.rec and not self.shooting:  # nie wchodzi w kadr
+            self.corner.message(text)
+
+    def update_clicked(self):
+        if not getattr(sys, "frozen", False) or self.updating:
+            return
+        if not self.release:
+            self.check_update(True)
+            return
+        app = update.target()
+        self.announce(f"Pobieram Dumpy {self.release['version']}…")
+        self.run_update(lambda: update.download(self.release, app), lambda work: self.install_update(work, app),
+                        self.error)
+
+    def install_update(self, work, app):
+        self.updating = True  # drugie kliknięcie nie pobierze jej jeszcze raz
+        if self.rec or self.shooting:  # zamknięcie przerwałoby pracę użytkownika
+            self.root.after(1000, self.install_update, work, app)
+            return
+        update.install(work, app)
+        self.close()
+
     def submit(self, fn, *args):
         self.pending += 1
         self.status["text"] = "Zapisuję…"
@@ -371,27 +488,32 @@ class App:
                 self.status["text"] += "  (zapisuję kolejne…)"
         if self.rec and self.rec[0].poll() is not None:  # ffmpeg padł sam
             self.stop_recording()
+        if not self.update_results.empty():
+            self.updating = False
+            handle, value = self.update_results.get()
+            self.root.after_idle(handle, value)
         while not self.drops.empty():
             paths = self.drops.get()
             for path in paths:
                 self.submit(compress_file, Path(path), self.cfg["folder"], self.cfg["image"], self.cfg["video"])
             self.corner.message(f"Kompresuję, plików: {len(paths)}")
-        self.corner.tick()
+        if not self.shooting:  # zaznaczanie obszaru to nie przeciąganie pliku w róg
+            self.corner.tick()
         self.root.after(100, self.tick)
         if not self.clicks.empty():  # na końcu, bo "Zakończ" niszczy okno
             self.actions[self.clicks.get()]()
 
     # --- zrzuty ---
-    def shoot(self, grab):
+    def shoot(self, grab, force_lossless=False):
         if self.rec or self.shooting:  # skrót klawiszowy działa też w trakcie innego zrzutu
             return
         self.shooting = True
         visible = self.root.state() == "normal"
         self.hide_window()
         self.corner.hide()
-        self.root.after(300, self.shoot_hidden, grab, visible)  # czas na zniknięcie okna z ekranu
+        self.root.after(300, self.shoot_hidden, grab, force_lossless, visible)  # czas na zniknięcie okna z ekranu
 
-    def shoot_hidden(self, grab, visible):
+    def shoot_hidden(self, grab, force_lossless, visible):
         try:
             im = grab()
         except Exception as e:
@@ -402,63 +524,42 @@ class App:
             if visible:
                 self.root.deiconify()
         if im:
-            self.submit(save_image, im, self.cfg["folder"], self.cfg["image"])
+            fmt = lossless(IMAGE, self.cfg["image"]) if force_lossless else self.cfg["image"]
+            self.submit(save_image, im, self.cfg["folder"], fmt)
 
     def grab_full(self):
         return ImageGrab.grab(all_screens=not MAC)
 
     def grab_region(self):
-        if not MAC:
-            return self.grab_region_windows()
         with tempfile.TemporaryDirectory() as d:
-            png = Path(d) / "s.png"
-            subprocess.run(["screencapture", "-i", "-x", png])
-            if not png.exists():  # Esc
-                return None
-            with Image.open(png) as im:
-                im.load()
-                return im
-
-    def grab_region_windows(self):
-        import ctypes
-        x, y, w, h = (ctypes.windll.user32.GetSystemMetrics(i) for i in (76, 77, 78, 79))
-        top = tk.Toplevel(self.root, cursor="crosshair")
-        top.overrideredirect(True)
-        top.geometry(f"{w}x{h}+{x}+{y}")
-        top.attributes("-alpha", 0.3, "-topmost", True)
-        canvas = tk.Canvas(top, bg="black", highlightthickness=0)
-        canvas.pack(fill="both", expand=True)
-        rect = canvas.create_rectangle(0, 0, 0, 0, outline="white", fill="gray", width=2)
-        start, box = [], []
-
-        def press(e):
-            start[:] = [e.x, e.y]
-
-        def drag(e):
-            if start:
-                canvas.coords(rect, *start, e.x, e.y)
-
-        def release(e):
-            if start:
-                (x0, x1), (y0, y1) = sorted((start[0], e.x)), sorted((start[1], e.y))
-                if x1 > x0 and y1 > y0:
-                    box[:] = [x + x0, y + y0, x + x1, y + y1]
-                top.destroy()
-
-        canvas.bind("<ButtonPress-1>", press)
-        canvas.bind("<B1-Motion>", drag)
-        canvas.bind("<ButtonRelease-1>", release)
-        top.bind("<Escape>", lambda e: top.destroy())
-        top.focus_force()
-        self.root.wait_window(top)
-        if not box:
+            if MAC:
+                png = Path(d) / "s.png"
+                x, y, *size = mouse_screen()
+                subprocess.run(["screencapture", "-x", "-R", f"{x},{y},{size[0]},{size[1]}", png])
+                with Image.open(png) as im:
+                    im.load()
+                result = editor.edit(self.root, im, (x, y), size, [(0, 0, *size)], png)
+            else:
+                import ctypes
+                x, y, *size = (ctypes.windll.user32.GetSystemMetrics(i) for i in (76, 77, 78, 79))
+                screens = [(a - x, b - y, c - x, e - y) for a, b, c, e in system.screens()]
+                result = editor.edit(self.root, ImageGrab.grab(all_screens=True), (x, y), size, screens)
+        if not result:
             return None
-        self.root.after(150, self.root.quit)  # czas na zniknięcie nakładki
-        self.root.mainloop()
-        return ImageGrab.grab(tuple(box), all_screens=True)
+        action, im = result
+        if action == "copy":
+            try:
+                system.copy_image(im)
+            except OSError as e:
+                self.error(f"Nie udało się skopiować, zapisuję do pliku: {e}")
+                return im
+            self.status["text"] = "Skopiowano do schowka"
+            self.corner.message(self.status["text"])
+            return None
+        return im
 
     # --- nagrywanie ---
-    def toggle_recording(self):
+    def toggle_recording(self, force_lossless=False):
         if self.rec:
             self.stop_recording()
             return
@@ -471,6 +572,7 @@ class App:
         except OSError as e:
             self.error(f"Nie udało się zacząć nagrywania: {e}")
             return
+        self.rec_lossless = force_lossless
         self.rec_button["text"] = "Stop"
         self.status["text"] = "Nagrywam…"
         for b in self.buttons:
@@ -485,7 +587,8 @@ class App:
         for b in self.buttons:
             b.state(["!disabled"])
         self.menubar.set_recording(False)
-        self.submit(finish_recording, *rec, self.cfg["video"])
+        fmt = lossless(VIDEO, self.cfg["video"]) if self.rec_lossless else self.cfg["video"]
+        self.submit(finish_recording, *rec, fmt)
 
     def close(self):
         if self.rec:

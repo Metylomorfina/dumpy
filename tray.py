@@ -19,15 +19,17 @@ class MenuBar:
     def __init__(self, on_click, items):
         self.recording = False
         self.hotkeys = {}
+        self.titles = {}
 
         def entry(key, title):
             def text(_):
-                label = "Zatrzymaj nagrywanie" if key == "record" and self.recording else title
+                label = "Zatrzymaj nagrywanie" if key == "record" and self.recording else self.titles.get(key, title)
                 return label + ("\t" + self.hotkeys[key] if key in self.hotkeys else "")
 
             return pystray.MenuItem(
                 text, lambda: on_click(key), default=key == "settings",  # domyślna pozycja = klik w ikonę
-                enabled=lambda _: not (self.recording and key in ("full", "region")))
+                enabled=lambda _: not (self.recording and key in
+                                       ("full", "region", "full_lossless", "region_lossless", "record_lossless")))
 
         self.icon = pystray.Icon("Dumpy", draw_icon(False), "Dumpy", pystray.Menu(
             *(pystray.Menu.SEPARATOR if i is None else entry(*i) for i in items)))
@@ -36,6 +38,10 @@ class MenuBar:
     def set_recording(self, on):
         self.recording = on
         self.icon.icon = draw_icon(on)
+        self.icon.update_menu()
+
+    def set_title(self, key, title):
+        self.titles[key] = title
         self.icon.update_menu()
 
     def set_hotkeys(self, combos):

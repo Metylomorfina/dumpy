@@ -1,14 +1,18 @@
-"""Globalne skróty klawiszowe i autostart (Windows, macOS)."""
+"""Globalne skróty klawiszowe, schowek i autostart (Windows, macOS)."""
 import ctypes
+import io
 import plistlib
 import queue
 import sys
 import threading
+import time
 from pathlib import Path
 
 MAC = sys.platform == "darwin"
 # jak systemowe ⌘⇧3/4/5 na Macu, tylko z Ctrl
-DEFAULT_HOTKEYS = {"full": "Ctrl+Shift+3", "region": "Ctrl+Shift+4", "record": "Ctrl+Shift+5"}
+DEFAULT_HOTKEYS = {"full": "Ctrl+Shift+3", "region": "Ctrl+Shift+4", "record": "Ctrl+Shift+5",
+                   "full_lossless": "Ctrl+Shift+6", "region_lossless": "Ctrl+Shift+7",
+                   "record_lossless": "Ctrl+Shift+8"}
 
 # MODIFIERS: nazwa -> (bit w event.state z Tk, bit w systemowym API); KEYS: nazwa -> systemowy kod klawisza
 if MAC:
@@ -101,6 +105,16 @@ if MAC:
                     self.refs.append(ref)
             return failed
 
+    def copy_image(im):
+        from AppKit import NSData, NSPasteboard
+        png = io.BytesIO()
+        im.save(png, "PNG", compress_level=1, icc_profile=im.info.get("icc_profile"))
+        data = png.getvalue()
+        board = NSPasteboard.generalPasteboard()
+        board.clearContents()
+        if not board.setData_forType_(NSData.dataWithBytes_length_(data, len(data)), "public.png"):
+            raise OSError("schowek odrzucił obraz")
+
     AGENT = Path.home() / "Library" / "LaunchAgents" / "local.dumpy.plist"
 
     def _agent():
@@ -160,6 +174,48 @@ else:
                         if not user32.RegisterHotKey(None, i, modifiers | 0x4000, code):
                             failed.append(key)
                     self.replies.put(failed)
+
+    def copy_image(im):
+        bmp = io.BytesIO()
+        im.convert("RGB").save(bmp, "BMP")
+        data = bmp.getvalue()[14:]  # CF_DIB to BMP bez nagłówka pliku
+        user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+        kernel32.GlobalAlloc.argtypes, kernel32.GlobalAlloc.restype = [wintypes.UINT, ctypes.c_size_t], ctypes.c_void_p
+        kernel32.GlobalLock.argtypes, kernel32.GlobalLock.restype = [ctypes.c_void_p], ctypes.c_void_p
+        kernel32.GlobalUnlock.argtypes = kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+        user32.OpenClipboard.argtypes = [wintypes.HWND]
+        user32.SetClipboardData.argtypes, user32.SetClipboardData.restype = [wintypes.UINT, ctypes.c_void_p], ctypes.c_void_p
+        memory = kernel32.GlobalAlloc(2, len(data))  # GMEM_MOVEABLE
+        if not memory:
+            raise OSError("brak pamięci na schowek")
+        ctypes.memmove(kernel32.GlobalLock(memory), data, len(data))
+        kernel32.GlobalUnlock(memory)
+        for _ in range(10):  # schowek bywa przez chwilę zajęty przez inny program
+            if user32.OpenClipboard(None):
+                break
+            time.sleep(0.05)
+        else:
+            kernel32.GlobalFree(memory)
+            raise OSError("schowek jest zajęty")
+        user32.EmptyClipboard()
+        done = user32.SetClipboardData(8, memory)  # od teraz pamięć należy do systemu
+        user32.CloseClipboard()
+        if not done:
+            kernel32.GlobalFree(memory)
+            raise OSError("schowek odrzucił obraz")
+
+    def screens():
+        """Prostokąty monitorów (x0, y0, x1, y1) w pikselach."""
+        found = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HANDLE, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+        def add(_, __, rect, ___):
+            r = rect.contents
+            found.append((r.left, r.top, r.right, r.bottom))
+            return True
+
+        ctypes.windll.user32.EnumDisplayMonitors(None, None, add, 0)
+        return found
 
     def single_instance(on_second_start):
         """False, jeśli Dumpy już działa; tamta kopia dostaje wtedy on_second_start."""

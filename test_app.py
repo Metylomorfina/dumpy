@@ -43,8 +43,15 @@ with tempfile.TemporaryDirectory() as d:
     app.CONFIG.write_text('{"image": "nieznany", "folder": "/moje"}', "utf-8")
     assert app.load_config() == {"image": next(iter(app.IMAGE)), "video": next(iter(app.VIDEO)), "folder": "/moje",
                                  "hotkeys": app.system.DEFAULT_HOTKEYS}
+    # nowe akcje przy starych ustawieniach: skróty użytkownika zostają, nic się nie powtarza
+    old = {"full": "Ctrl+Shift+6", "region": "Ctrl+Shift+4", "record": "Ctrl+Shift+5"}
+    app.CONFIG.write_text(app.json.dumps({"hotkeys": old}), "utf-8")
+    merged = app.load_config()["hotkeys"]
+    assert merged | old == merged and len(set(merged.values())) == 6, merged
+    assert app.lossless(app.IMAGE, list(app.IMAGE)[1]) == list(app.IMAGE)[0]
+    assert app.lossless(app.VIDEO, list(app.VIDEO)[2]) == list(app.VIDEO)[2]
     for saved, expected in (("Alt+Ctrl+Q" if not app.MAC else "Cmd+Ctrl+Q", None), ("Shift+Q", "Ctrl+Shift+3"),
-                            ("Ctrl+Shift+4", "Ctrl+Shift+3"), ("Ctrl+?", "Ctrl+Shift+3"), (7, "Ctrl+Shift+3")):
+                            ("Ctrl+?", "Ctrl+Shift+3"), (7, "Ctrl+Shift+3")):
         app.CONFIG.write_text(app.json.dumps({"hotkeys": {"full": saved, "obcy": "Ctrl+A"}}), "utf-8")
         assert app.load_config()["hotkeys"] == app.system.DEFAULT_HOTKEYS | {"full": expected or saved}, saved
     app.CONFIG.write_text("[]", "utf-8")

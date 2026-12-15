@@ -9,7 +9,8 @@ if sys.platform == "darwin":
     import objc
     from AppKit import (
         NSURL, NSColor, NSDragOperationCopy, NSDragOperationNone, NSEvent, NSFont, NSMakeRect, NSPanel,
-        NSPasteboardTypeFileURL, NSProcessInfo, NSStatusWindowLevel, NSTextAlignmentCenter, NSTextField)
+        NSPasteboardTypeFileURL, NSProcessInfo, NSStatusWindowLevel, NSTextAlignmentCenter, NSTextField,
+        NSVisualEffectView)
 
     class DropView(objc.lookUpClass("NSView")):
         def draggingEntered_(self, info):
@@ -44,8 +45,16 @@ if sys.platform == "darwin":
             self.label.setAlignment_(NSTextAlignmentCenter)
             self.label.setFont_(NSFont.systemFontOfSize_(15))
             self.label.setSelectable_(False)
-            view.addSubview_(self.label)
-            self.window.setBackgroundColor_(NSColor.windowBackgroundColor())
+            glass = NSVisualEffectView.alloc().initWithFrame_(view.frame())
+            glass.setMaterial_(13)  # HUD: czytelny na każdym tle
+            glass.setState_(1)  # także gdy Dumpy nie jest aktywne
+            glass.setWantsLayer_(True)
+            glass.layer().setCornerRadius_(16)
+            glass.layer().setMaskedCorners_(8)  # tylko prawy górny, reszta przylega do krawędzi ekranu
+            glass.addSubview_(self.label)
+            view.addSubview_(glass)
+            self.window.setOpaque_(False)
+            self.window.setBackgroundColor_(NSColor.clearColor())
             self.window.setContentView_(view)
 
         def mouse(self):
@@ -73,7 +82,8 @@ else:
             self.window.withdraw()
             self.window.overrideredirect(True)
             self.window.attributes("-topmost", True)
-            self.label = tk.Label(self.window, font=("Segoe UI", 12), wraplength=WIDTH - 24, relief="solid", bd=1)
+            self.label = tk.Label(self.window, font=("Segoe UI", 12), wraplength=WIDTH - 24,
+                                  bg="#1e1e1e", fg="#ffffff")
             self.label.pack(fill="both", expand=True)
             self.label.drop_target_register(DND_FILES)
 

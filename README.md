@@ -1,99 +1,207 @@
-<p align="center"><img src="logo/dumpy.png" width="128" alt="Logo Dumpy"></p>
+<p align="center"><img src="logo/dumpy.png" width="128" alt="Dumpy logo"></p>
 <h1 align="center">Dumpy</h1>
-<p align="center">Zrzuty i nagrania ekranu, które od razu zajmują mało miejsca.<br>macOS i Windows.</p>
-<p align="center"><a href="https://github.com/Metylomorfina/dumpy/releases/latest"><b>Pobierz najnowszą wersję</b></a></p>
+<p align="center">Screenshots and screen recordings that are small from the start.<br>For macOS and Windows.</p>
+<p align="center"><a href="https://github.com/Metylomorfina/dumpy/releases/latest"><b>Download the latest version</b></a></p>
 
-![Okno ustawień, menu i panel w rogu ekranu](docs/dumpy.png)
+![Settings window and the drawing toolbar shown after taking a screenshot](docs/dumpy.png)
 
-> **In English:** Dumpy is a small tray/menu bar app for macOS and Windows. It takes screenshots and screen
-> recordings and saves them straight to space-efficient formats: lossless WebP or AVIF for images, lossless H.264/VP9
-> or AV1 for video. Drag any image or video into the bottom-left corner of the screen to compress it.
-> The interface is in Polish.
+Most screenshot tools save PNG files, and many recorders save video that is either huge or blurry. Dumpy saves
+straight to modern formats: **lossless WebP** for screenshots and **lossless H.264** for recordings by default, or AVIF
+and AV1 when you want the smallest file. It lives in the menu bar (macOS) or next to the clock (Windows), needs no
+account, and your captures never leave your computer.
 
-## Co potrafi
+> The app's interface is currently in Polish only. Polish labels are given below where you need them.
 
-- **Zrzut całego ekranu lub obszaru**, zapisany od razu jako bezstratny WebP albo AVIF.
-- **Nagrywanie ekranu** z bezstratną kompresją w tle.
-- **Kompresja plików przez róg ekranu:** przeciągnij obraz lub film w lewy dolny róg i upuść. Obsługuje też HEIC z iPhone'a.
-- **Przewidywany rozmiar i strata jakości** widoczne przy każdym formacie, zanim go wybierzesz.
-- **Skróty klawiszowe** działające w każdym programie, do zmiany w ustawieniach.
-- **Działa z ikony** w górnym pasku (macOS) lub przy zegarze (Windows). Bez konta i bez wysyłania czegokolwiek do sieci.
+**Contents:** [Features](#features) · [Installation](#installation) · [Shortcuts](#shortcuts) ·
+[Area screenshots](#area-screenshots) · [Formats](#formats) · [How it works](#how-it-works) ·
+[Updates](#updates) · [Privacy](#privacy) · [Limitations](#limitations) · [Development](#development)
 
-## Instalacja
+## Features
 
-Pobierz paczkę z [wydań](https://github.com/Metylomorfina/dumpy/releases/latest). Aplikacja nie ma płatnego podpisu
-Apple ani Microsoftu, więc system ostrzeże przy pierwszym uruchomieniu.
+- **Full-screen and area screenshots**, saved directly as lossless WebP or as AVIF. No PNG to convert later.
+- **Draw before you save:** pen, line, arrow, rectangle, highlighter and text, in eight colors, with undo.
+  Save the result to a file or copy it to the clipboard.
+- **Screen recording** at 30 fps, lossless by default, compressed in the background after you stop.
+- **Drop-to-compress corner:** drag images or videos into the bottom-left corner of the screen and drop them there.
+  Dumpy writes a smaller copy and keeps the original. HEIC photos from an iPhone work too.
+- **Know the cost before you choose:** every format shows its expected size, quality loss and encoding time.
+- **Global shortcuts** that work in any program and can be changed. A separate set always captures without loss,
+  whatever format you picked.
+- **One-click updates** from the icon's menu or from the settings.
+- **Start at login**, optional.
 
-**macOS** (zbudowane na Macu z procesorem Intel; na Apple Silicon wymaga Rosetty i nie było tam sprawdzane)
-1. Rozpakuj `Dumpy-macOS-Intel.zip` i przenieś `Dumpy.app` do Aplikacji.
-2. Spróbuj uruchomić, a potem wejdź w Ustawienia systemowe → Prywatność i ochrona i kliknij „Otwórz mimo to”.
-3. Przy pierwszym zrzucie zezwól na nagrywanie ekranu i uruchom Dumpy ponownie. Bez tej zgody na zrzutach widać samą tapetę.
+## Installation
 
-**Windows 10/11, 64-bit**
-1. Rozpakuj **cały** `Dumpy-Windows.zip` i uruchom `Dumpy.exe`.
-2. Jeśli pojawi się ostrzeżenie, kliknij „Więcej informacji” → „Uruchom mimo to”.
-3. Ikona może być schowana pod strzałką `^` obok zegara.
+Get the package from [Releases](https://github.com/Metylomorfina/dumpy/releases/latest). The app has no paid Apple or
+Microsoft signature, so the system shows a warning the first time you open it.
 
-## Skróty
+**macOS** (built on an Intel Mac; on Apple Silicon it needs Rosetta and has not been tested there)
 
-| Skrót | Działanie |
+1. Unzip `Dumpy-macOS-Intel.zip` and move `Dumpy.app` to Applications.
+2. Try to open it, then go to System Settings → Privacy & Security and click "Open Anyway".
+3. When you take the first screenshot, allow screen recording and restart Dumpy. Without this permission screenshots
+   show only the wallpaper.
+
+**Windows 10/11, 64-bit** (tested on Windows 11)
+
+1. Unzip the **whole** `Dumpy-Windows.zip` and run `Dumpy.exe`.
+2. If a warning appears, click "More info" → "Run anyway".
+3. The icon may be hidden under the `^` arrow next to the clock.
+
+<details>
+<summary><b>macOS still says there is no permission, although the switch is on</b></summary>
+
+This can happen after moving from version 1.0, because macOS remembers the old signature. Remove Dumpy from the list with
+the "−" button, or run the command below in Terminal, then allow it again.
+
+    tccutil reset ScreenCapture local.dumpy
+
+</details>
+
+## Shortcuts
+
+| Shortcut | Action |
 |---|---|
-| Ctrl+Shift+3 | zrzut całego ekranu |
-| Ctrl+Shift+4 | zrzut obszaru |
-| Ctrl+Shift+5 | start i stop nagrywania |
+| Ctrl+Shift+3 | full-screen screenshot |
+| Ctrl+Shift+4 | area screenshot |
+| Ctrl+Shift+5 | start and stop recording |
+| Ctrl+Shift+6 | full-screen screenshot, always lossless |
+| Ctrl+Shift+7 | area screenshot, always lossless |
+| Ctrl+Shift+8 | start and stop recording, always lossless |
 
-Zmienisz je w Ustawieniach, w zakładce „Skróty”.
+They are the same on both systems (Ctrl, not Cmd, on a Mac). To change one, open the settings ("Ustawienia…" in the
+icon's menu), go to the "Skróty" tab, click the shortcut and press a new one.
 
-<img src="docs/skroty.png" width="640" alt="Zakładka Skróty">
+<img src="docs/skroty.png" width="560" alt="Shortcuts tab">
 
-## Formaty
+## Area screenshots
 
-Wartości to pomiary z kilku próbek z ekranu 4096×2560. Przy innej treści wyniki będą inne.
+<img src="docs/edytor.png" width="440" alt="Editor on macOS"> <img src="docs/windows.png" width="370" alt="Editor on Windows 11">
 
-| Zrzuty | Rozmiar wobec PNG | Strata |
+The screen freezes and dims. Drag to select an area, then adjust it: drag inside to move it, drag an edge or a corner
+to resize it. Pick a tool to draw inside the selection, and click the same tool again to go back to moving.
+
+| Key (Cmd instead of Ctrl on a Mac) | Action |
+|---|---|
+| Enter or Ctrl+S | save to a file |
+| Ctrl+C | copy to the clipboard without saving a file |
+| Ctrl+Z | undo the last drawing |
+| Ctrl+A | select the whole screen |
+| Esc | finish typing or close the color palette, then leave without saving |
+
+## Formats
+
+The numbers come from a few samples captured on a 4096×2560 screen. Your results will vary with the content.
+
+| Screenshots | Size compared with PNG | Quality loss |
 |---|---|---|
-| **WebP** (domyślny) | ok. −45 do −65% | brak |
-| AVIF 95 | ok. −80 do −90% | niewidoczna |
-| AVIF 80 | ok. −90 do −99% | mała |
+| **WebP** (default) | about −45 to −65% | none |
+| AVIF 95 | about −80 to −90% | not visible |
+| AVIF 80 | about −90 to −99% | small |
 
-| Nagrania | Rozmiar wobec surowego zapisu | Strata | Czas kodowania |
+| Recordings | Size compared with the raw recording | Quality loss | Encoding time |
 |---|---|---|---|
-| **H.264 szybki** (domyślny) | ok. −75% | brak | 1–2× długość nagrania |
-| H.264 mocny | ok. −80 do −85% | brak | 2–4× |
-| H.264 maks. | ok. −90% | brak | 4–7× |
-| VP9 (WebM) | ok. −60% | brak | 1–2× |
-| AV1 (MP4) | ok. −98% | mała | 6–9× |
+| **H.264 fast, MKV** ("szybki", default) | about −75% | none | 1–2× the recording's length |
+| H.264 strong, MKV ("mocny") | about −80 to −85% | none | 2–4× |
+| H.264 max, MKV ("maks.") | about −90% | none | 4–7× |
+| VP9, WebM | about −60% | none | 1–2× |
+| AV1, MP4 | about −98% | small | 6–9× |
 
-Dlaczego nie ma bezstratnego AVIF i AV1? W pomiarach wyszły większe niż WebP i H.264.
+**Which one should I pick?** Keep the defaults if you want every pixel intact. Choose AVIF 95 or AV1 if size matters
+more, for example for files you send to others.
 
-## Dobrze wiedzieć
+**Why is there no lossless AVIF or AV1?** In our measurements they came out larger than lossless WebP and H.264.
 
-- Pliki trafiają do `Pictures/Dumpy`. Folder zmienisz w ustawieniach.
-- Przy plikach upuszczonych w róg **oryginał zawsze zostaje**. Jeśli wynik byłby większy, Dumpy go nie zapisuje
-  (wyjątek: HEIC, bo tam często chodzi o samą zmianę formatu).
-- Zwykłe JPG i MP4 są już skompresowane stratnie. Żeby je zmniejszyć, wybierz AVIF lub AV1.
-- Bezstratne MKV otwórz w VLC lub mpv. QuickTime raczej go nie odtworzy.
-- Surowe nagranie leży na dysku do końca konwersji. Pełnoekranowa animacja w 4K to nawet 5–6 GB na minutę.
-- Metadane zdjęć (także lokalizacja) przechodzą do nowego pliku.
+## How it works
 
-**Ograniczenia:** nagrania są bez dźwięku. Na macOS nagrywany jest tylko główny ekran, na Windowsie wszystkie naraz.
-Obrazy 16-bitowe i CMYK są pomijane, żeby nie stracić danych.
+**Screenshots.** Dumpy reads the screen into memory. For an area screenshot it shows that frozen image with the editor
+on top; your drawings are kept as shapes and painted onto the full-resolution image only when you save, so they stay
+sharp on Retina and scaled displays. The image is then encoded in the background. If a format can't hold it (WebP is
+limited to 16383 pixels per side), Dumpy saves a PNG instead of losing the screenshot.
 
-## Dla programistów
+**Recordings.** Strong compression is too slow to run live, so it happens in two steps:
 
-Python 3.10+ z Tk.
+1. While recording, FFmpeg writes a lossless file with the fastest settings, so that it can keep up with the screen.
+2. After you stop, Dumpy converts that file to your chosen format in the background, at low priority. The raw file is
+   deleted only after the conversion succeeds.
+
+Colors are stored as RGB in the lossless formats, so small colored text does not get the blur typical of ordinary video.
+
+**Drop-to-compress corner.** Files dropped in the corner are converted to the formats chosen in the settings.
+
+- The original always stays, and existing files are never overwritten.
+- If the result would be larger, it is thrown away. HEIC is the exception, because people often convert it just to be
+  able to open it.
+- Photo metadata and color profiles are carried over, and so is a video's sound. It is copied as is, or encoded to Opus
+  for WebM.
+- Ordinary JPG and MP4 files are already compressed with loss, so lossless formats rarely make them smaller. Choose AVIF
+  or AV1 for those.
+
+## Updates
+
+Dumpy looks for a new release when it starts and once a day. If there is one, you see a short message, and
+"Zaktualizuj do…" ("Update to…") appears in the icon's menu and in the settings. Nothing is installed until you click it.
+You can also check yourself with "Sprawdź aktualizacje".
+
+After the click, Dumpy downloads the package from GitHub, checks its SHA-256 sum (and on macOS that it was signed with the
+same key), finishes any running work, swaps the files and starts again. If the swap fails, the old version comes back.
+
+On Windows the first start after an update can take a minute or two while Defender scans the new files.
+
+Version 1.0 has no updater, so 1.1 has to be downloaded by hand.
+
+## Privacy
+
+- There is no account, no telemetry and no upload. Everything is processed on your computer.
+- The only network traffic is the update check and download, both from GitHub.
+- Files go to `Pictures/Dumpy` (you can change the folder), settings to `.dumpy.json` in your home folder.
+- Compressed photos **keep their metadata, including location**. Keep that in mind before sharing them.
+
+## Limitations
+
+- Recordings have no sound.
+- macOS records only the main screen; Windows records all screens together.
+- An area is selected on the screen with the mouse on macOS, and across all screens on Windows.
+- The raw recording stays on disk until the conversion ends. Full-screen 4K animation can take 5–6 GB per minute.
+- Lossless MKV files need a player such as VLC or mpv. QuickTime will most likely not open them.
+- 16-bit, CMYK and multi-page images are skipped, because converting them would lose data. 10-bit HEIC photos are reduced
+  to 8 bits, and Dumpy tells you when that happens.
+
+## Development
+
+Dumpy is written in Python with Tk, Pillow and FFmpeg. You need Python 3.11+ with Tk; on macOS use Tk 9, which comes with
+the Python 3.14 installer from python.org.
 
     python -m venv .venv
     .venv/bin/pip install -r requirements.txt     # Windows: .venv\Scripts\pip
     .venv/bin/python app.py                       # Windows: .venv\Scripts\python
+
+| File | Contents |
+|---|---|
+| `app.py` | main program, settings window, formats, encoding, recording |
+| `editor.py` | area selection and drawing |
+| `corner.py` | drop-to-compress corner |
+| `system.py` | shortcuts, clipboard, start at login |
+| `menubar.py`, `tray.py` | icon and menu on macOS and Windows |
+| `update.py` | version number, update check and installation |
+
+Tests:
+
     .venv/bin/python test_app.py
+    .venv/bin/python test_editor.py
+    .venv/bin/python test_update.py
 
-Budowanie (osobno na każdym systemie, wymaga `pip install pyinstaller`):
+Building, separately on each system (needs `pip install pyinstaller`):
 
-    ./build_mac.sh             # na własny użytek, kolejne wersje zachowują zgodę na nagrywanie ekranu
-    ./build_mac.sh release     # do udostępniania
+    ./build_mac.sh     # macOS
     pyinstaller --windowed --name Dumpy --icon logo/dumpy.png --collect-all imageio_ffmpeg --collect-all pillow_heif --collect-all tkinterdnd2 app.py     # Windows
 
-## Licencja
+To publish a release, change `VERSION` in `update.py`, build both packages and attach them to a release tagged
+`v<VERSION>` as `Dumpy-macOS-Intel.zip` and `Dumpy-Windows.zip`. The updater looks for exactly these names.
 
-[GPL-3.0](LICENSE). Gotowe paczki zawierają też FFmpeg i inne biblioteki, lista jest w [THIRD_PARTY.md](THIRD_PARTY.md).
+On first use `build_mac.sh` creates a signing key in `~/.dumpy-signing`. Back it up: Dumpy on macOS accepts only updates
+signed with the same key.
+
+## License
+
+[GPL-3.0](LICENSE). The packages also contain FFmpeg and other libraries, listed in [THIRD_PARTY.md](THIRD_PARTY.md).

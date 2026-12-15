@@ -1,0 +1,79 @@
+"""python test_update.py"""
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+import update
+
+real_curl = update.curl
+digest = "sha256:" + "a" * 64
+
+
+def release(tag, name=update.ASSET, digest=digest):
+    data = {"tag_name": tag, "assets": [{"name": name, "digest": digest, "browser_download_url": "https://x/y.zip"}]}
+    update.curl = lambda *a: json.dumps(data).encode()
+    return update.available()
+
+
+update.VERSION = "1.9"
+assert release("v1.10") == {"version": "1.10", "url": "https://x/y.zip", "sha256": "a" * 64}
+assert release("v2.0")["version"] == "2.0"
+for tag in ("v1.9", "v1.8.5", "v0.10"):
+    assert release(tag) is None, tag
+assert release("v2.0", name="Dumpy-Linux.zip") is None
+assert release("v2.0", digest=None) is None, "bez sumy kontrolnej nie ma czego sprawdzić"
+try:
+    real_curl("http://example.com")  # tylko https
+except RuntimeError:
+    pass
+else:
+    raise AssertionError("http")
+
+with tempfile.TemporaryDirectory() as d:
+    home = Path(d) / "mój folder"
+    app = home / "Dumpy.app" if update.MAC else home
+    for root, version in ((app, "stara"), (Path(d) / "Dumpy", "nowa")):
+        (root / "_internal").mkdir(parents=True)
+        (root / "Dumpy.exe").write_text(version)
+        (root / "_internal" / "lib").write_text(version)
+    (home / "moje.txt").write_text("użytkownika")
+    packed = Path(d) / "p.zip"
+    prefix = "Dumpy.app" if update.MAC else "Dumpy"
+    with zipfile.ZipFile(packed, "w") as z:
+        for f in (Path(d) / "Dumpy").rglob("*"):
+            z.write(f, Path(prefix) / f.relative_to(Path(d) / "Dumpy"))
+    update.curl = lambda flag, path, url: Path(path).write_bytes(packed.read_bytes())
+    before = sorted(home.iterdir())
+    good = {"url": "", "sha256": hashlib.sha256(packed.read_bytes()).hexdigest()}
+    bad = [good | {"sha256": "0" * 64}] + ([good] if update.MAC else [])  # na macOS także brak podpisu
+    for r in bad:
+        try:
+            update.download(r, app)
+        except RuntimeError:
+            assert sorted(home.iterdir()) == before, "po odrzuceniu nie zostają śmieci"
+        else:
+            raise AssertionError(r)
+
+    update.check_signature = lambda new, current: None
+    update.MAC_SWAP = update.MAC_SWAP.replace('open "$3"', "")
+    update.WINDOWS_SWAP = "\n".join(
+        line for line in update.WINDOWS_SWAP.splitlines() if not line.startswith("Start-Process"))
+    work = update.download(good, app)
+    # podmiana ma poczekać na koniec procesu, który ją zlecił
+    subprocess.run([sys.executable, "-c", f"import update, time; from pathlib import Path\n"
+                    f"update.MAC_SWAP = {update.MAC_SWAP!r}; update.WINDOWS_SWAP = {update.WINDOWS_SWAP!r}\n"
+                    f"update.install(Path({str(work)!r}), Path({str(app)!r})); time.sleep(2)\n"
+                    f"assert Path({str(app / 'Dumpy.exe')!r}).read_text() == 'stara'"], check=True)
+    for _ in range(100):
+        if not work.exists():
+            break
+        time.sleep(.2)
+    assert sorted(home.iterdir()) == before, sorted(home.iterdir())
+    assert (app / "Dumpy.exe").read_text() == (app / "_internal" / "lib").read_text() == "nowa"
+    assert (home / "moje.txt").read_text() == "użytkownika"
+print("OK")
