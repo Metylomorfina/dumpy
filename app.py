@@ -440,5 +440,7 @@ if __name__ == "__main__":
         import ctypes
         ctypes.windll.shcore.SetProcessDpiAwareness(2)  # bez tego zaznaczenie rozjeżdża się przy skalowaniu
     root = tk.Tk()
+    if not MAC and getattr(sys, "frozen", False):
+        root.iconbitmap(default=sys.executable)  # logo z pliku .exe zamiast piórka Tk
     App(root)
     root.mainloop()
