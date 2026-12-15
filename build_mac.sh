@@ -1,5 +1,5 @@
 #!/bin/sh
-# Buduje dist/Dumpy.app (wymaga: .venv/bin/python -m pip install -r requirements.txt pyinstaller)
+# Buduje dist/Dumpy.app; "release" daje wersję do udostępniania (wymaga: .venv/bin/python -m pip install -r requirements.txt pyinstaller)
 set -e
 cd "$(dirname "$0")"
 work=$(mktemp -d)
@@ -10,7 +10,10 @@ trap 'rm -rf "$work"' EXIT
 rm -rf dist/Dumpy
 # LSUIElement: aplikacja żyje w górnym pasku, bez ikony w Docku; zmiana pliku wymaga ponownego podpisu
 plutil -replace LSUIElement -bool true dist/Dumpy.app/Contents/Info.plist
+plutil -replace CFBundleShortVersionString -string 1.0 dist/Dumpy.app/Contents/Info.plist
 codesign --force --deep --sign - dist/Dumpy.app
-# Stała tożsamość: bez niej każda przebudowa traci zgodę na nagrywanie ekranu.
-# shortcut: inna aplikacja podająca się za local.dumpy dostałaby tę zgodę, przy publikacji użyć certyfikatu Apple
-codesign --force --sign - -r='designated => identifier "local.dumpy"' dist/Dumpy.app
+if [ "$1" != release ]; then
+    # Stała tożsamość: bez niej każda przebudowa traci zgodę na nagrywanie ekranu. Tylko na własny użytek,
+    # bo inna aplikacja podająca się za local.dumpy też dostałaby tę zgodę.
+    codesign --force --sign - -r='designated => identifier "local.dumpy"' dist/Dumpy.app
+fi
