@@ -8,55 +8,98 @@ from pathlib import Path
 
 MAC = sys.platform == "darwin"
 # jak systemowe ⌘⇧3/4/5 na Macu, tylko z Ctrl
-HOTKEYS = {"full": "3", "region": "4", "record": "5"}
+DEFAULT_HOTKEYS = {"full": "Ctrl+Shift+3", "region": "Ctrl+Shift+4", "record": "Ctrl+Shift+5"}
+
+# MODIFIERS: nazwa -> (bit w event.state z Tk, bit w systemowym API); KEYS: nazwa -> systemowy kod klawisza
+if MAC:
+    MODIFIERS = {"Cmd": (8, 0x100), "Ctrl": (4, 0x1000), "Option": (16, 0x800), "Shift": (1, 0x200)}
+    KEYS = dict(zip("ASDFHGZXCV", range(10))) | dict(zip("BQWERYT123465", range(11, 24))) | {
+        "9": 25, "7": 26, "8": 28, "0": 29, "O": 31, "U": 32, "I": 34, "P": 35, "L": 37, "J": 38, "K": 40,
+        "N": 45, "M": 46, "F1": 122, "F2": 120, "F3": 99, "F4": 118, "F5": 96, "F6": 97, "F7": 98, "F8": 100,
+        "F9": 101, "F10": 109, "F11": 103, "F12": 111}
+else:
+    MODIFIERS = {"Ctrl": (4, 0x2), "Alt": (0x20000, 0x1), "Shift": (1, 0x4)}
+    KEYS = {c: ord(c) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"} | {f"F{i}": 0x6F + i for i in range(1, 13)}
+
+
+def valid_combo(combo):
+    """Sama litera lub Shift+litera przejęłyby zwykłe pisanie, więc wymagają innego modyfikatora."""
+    if not isinstance(combo, str):
+        return False
+    *modifiers, key = combo.split("+")
+    return (key in KEYS and len(set(modifiers)) == len(modifiers) and set(modifiers) <= set(MODIFIERS)
+            and (len(key) > 1 or bool(set(modifiers) - {"Shift"})))
+
+
+def combo_from_event(event):
+    """Skrót ze zdarzenia <KeyPress> z Tk; None dla samych modyfikatorów i nieobsługiwanych klawiszy."""
+    code = event.keycode >> 24 & 0xFF if MAC else event.keycode  # kod fizyczny, Shift+3 to nadal "3"
+    if event.keysym.startswith(("Shift", "Control", "Alt", "Meta", "Super", "Option", "Command", "Caps")):
+        return None
+    for key, value in KEYS.items():
+        if value == code:
+            return "+".join([name for name, (bit, _) in MODIFIERS.items() if event.state & bit] + [key])
+    return None
+
+
+def _native(combo):
+    *modifiers, key = combo.split("+")
+    return sum(MODIFIERS[m][1] for m in modifiers), KEYS[key]
 
 
 if MAC:
-    _keep = []  # ctypes nie trzyma referencji do callbacku
+    class HotKeyID(ctypes.Structure):
+        _fields_ = [("signature", ctypes.c_uint32), ("id", ctypes.c_uint32)]
 
-    def register_hotkeys(on_press):
-        """Woła on_press(klucz). Zwraca klucze, których nie udało się zarejestrować."""
-        carbon = ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon")
+    class EventType(ctypes.Structure):
+        _fields_ = [("cls", ctypes.c_uint32), ("kind", ctypes.c_uint32)]
 
-        class HotKeyID(ctypes.Structure):
-            _fields_ = [("signature", ctypes.c_uint32), ("id", ctypes.c_uint32)]
+    HANDLER = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
 
-        class EventType(ctypes.Structure):
-            _fields_ = [("cls", ctypes.c_uint32), ("kind", ctypes.c_uint32)]
+    def _code(text):
+        return int.from_bytes(text, "big")
 
-        handler_type = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
-        carbon.GetApplicationEventTarget.restype = ctypes.c_void_p
-        carbon.InstallEventHandler.argtypes = [
-            ctypes.c_void_p, handler_type, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
-        carbon.RegisterEventHotKey.argtypes = [
-            ctypes.c_uint32, ctypes.c_uint32, HotKeyID, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
-        carbon.GetEventParameter.argtypes = [
-            ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_ulong,
-            ctypes.c_void_p, ctypes.c_void_p]
-        code = lambda s: int.from_bytes(s, "big")
-        keys = list(HOTKEYS)
+    class Hotkeys:
+        def __init__(self, on_press):
+            self.carbon = c = ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon")
+            c.GetApplicationEventTarget.restype = ctypes.c_void_p
+            c.InstallEventHandler.argtypes = [
+                ctypes.c_void_p, HANDLER, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+            c.RegisterEventHotKey.argtypes = [
+                ctypes.c_uint32, ctypes.c_uint32, HotKeyID, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
+            c.UnregisterEventHotKey.argtypes = [ctypes.c_void_p]
+            c.GetEventParameter.argtypes = [
+                ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_ulong,
+                ctypes.c_void_p, ctypes.c_void_p]
+            self.keys, self.refs = [], []
 
-        @handler_type
-        def handler(_, event, __):
-            pressed = HotKeyID()
-            carbon.GetEventParameter(event, code(b"----"), code(b"hkid"), None, ctypes.sizeof(pressed), None,
-                                     ctypes.byref(pressed))
-            on_press(keys[pressed.id])
-            return 0
+            def handler(_, event, __):
+                pressed = HotKeyID()
+                c.GetEventParameter(event, _code(b"----"), _code(b"hkid"), None, ctypes.sizeof(pressed), None,
+                                    ctypes.byref(pressed))
+                if pressed.id < len(self.keys):
+                    on_press(self.keys[pressed.id])
+                return 0
 
-        target = carbon.GetApplicationEventTarget()
-        kind = EventType(code(b"keyb"), 5)  # kEventHotKeyPressed
-        _keep.append(handler)
-        if carbon.InstallEventHandler(target, handler, 1, ctypes.byref(kind), None, None):
-            return keys
-        failed = []
-        for i, key in enumerate(keys):
-            ref = ctypes.c_void_p()
-            virtual = {"3": 20, "4": 21, "5": 23}[HOTKEYS[key]]
-            if carbon.RegisterEventHotKey(virtual, 0x1000 | 0x200, HotKeyID(code(b"Dmpy"), i), target, 0,
-                                          ctypes.byref(ref)):  # controlKey | shiftKey
-                failed.append(key)
-        return failed
+            self.handler = HANDLER(handler)  # ctypes nie trzyma referencji do callbacku
+            self.target = c.GetApplicationEventTarget()
+            kind = EventType(_code(b"keyb"), 5)  # kEventHotKeyPressed
+            c.InstallEventHandler(self.target, self.handler, 1, ctypes.byref(kind), None, None)
+
+        def set(self, combos):
+            """Zastępuje wszystkie skróty. Zwraca klucze, których nie udało się zarejestrować."""
+            for ref in self.refs:
+                self.carbon.UnregisterEventHotKey(ref)
+            self.keys, self.refs, failed = list(combos), [], []
+            for i, key in enumerate(self.keys):
+                modifiers, code = _native(combos[key])
+                ref = ctypes.c_void_p()
+                if self.carbon.RegisterEventHotKey(code, modifiers, HotKeyID(_code(b"Dmpy"), i), self.target, 0,
+                                                   ctypes.byref(ref)):
+                    failed.append(key)
+                else:
+                    self.refs.append(ref)
+            return failed
 
     AGENT = Path.home() / "Library" / "LaunchAgents" / "local.dumpy.plist"
 
@@ -82,23 +125,59 @@ else:
     import winreg
     from ctypes import wintypes
 
-    def register_hotkeys(on_press):
-        """Woła on_press(klucz). Zwraca klucze, których nie udało się zarejestrować."""
-        result = queue.Queue()
-        keys = list(HOTKEYS)
+    class Hotkeys:
+        """Windows wiąże skróty z wątkiem, więc rejestracja i odbiór są w jednym osobnym wątku."""
 
-        def loop():  # skróty przychodzą do wątku, który je zarejestrował
+        def __init__(self, on_press):
+            self.on_press = on_press
+            self.requests, self.replies = queue.Queue(), queue.Queue()
+            threading.Thread(target=self._loop, daemon=True).start()
+            self.thread_id = self.replies.get()
+
+        def set(self, combos):
+            """Zastępuje wszystkie skróty. Zwraca klucze, których nie udało się zarejestrować."""
+            self.requests.put(combos)
+            ctypes.windll.user32.PostThreadMessageW(self.thread_id, 0x8000, 0, 0)  # WM_APP
+            return self.replies.get()
+
+        def _loop(self):
             user32 = ctypes.windll.user32
-            modifiers = 0x2 | 0x4 | 0x4000  # Ctrl, Shift, bez powtarzania przy przytrzymaniu
-            result.put([k for i, k in enumerate(keys)
-                        if not user32.RegisterHotKey(None, i, modifiers, ord(HOTKEYS[k]))])
             message = wintypes.MSG()
+            user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 0)  # tworzy kolejkę komunikatów wątku
+            self.replies.put(ctypes.windll.kernel32.GetCurrentThreadId())
+            keys = []
             while user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
-                if message.message == 0x0312:  # WM_HOTKEY
-                    on_press(keys[message.wParam])
+                if message.message == 0x0312 and message.wParam < len(keys):  # WM_HOTKEY
+                    self.on_press(keys[message.wParam])
+                elif message.message == 0x8000:
+                    for i in range(len(keys)):
+                        user32.UnregisterHotKey(None, i)
+                    combos = self.requests.get()
+                    keys, failed = list(combos), []
+                    for i, key in enumerate(keys):
+                        modifiers, code = _native(combos[key])
+                        # 0x4000: bez powtarzania przy przytrzymaniu
+                        if not user32.RegisterHotKey(None, i, modifiers | 0x4000, code):
+                            failed.append(key)
+                    self.replies.put(failed)
 
-        threading.Thread(target=loop, daemon=True).start()
-        return result.get()
+    def single_instance(on_second_start):
+        """False, jeśli Dumpy już działa; tamta kopia dostaje wtedy on_second_start."""
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateEventW.restype = wintypes.HANDLE
+        kernel32.SetEvent.argtypes = [wintypes.HANDLE]
+        kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        event = kernel32.CreateEventW(None, False, False, "Local\\DumpyShowSettings")
+        if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+            kernel32.SetEvent(event)
+            return False
+
+        def wait():
+            while kernel32.WaitForSingleObject(event, 0xFFFFFFFF) == 0:
+                on_second_start()
+
+        threading.Thread(target=wait, daemon=True).start()
+        return True
 
     RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 

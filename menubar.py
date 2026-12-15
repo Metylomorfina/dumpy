@@ -1,5 +1,4 @@
 """Ikona z menu w górnym pasku macOS."""
-import system
 from AppKit import (
     NSApp, NSBezierPath, NSColor, NSImage, NSMakeRect, NSMenu, NSMenuItem, NSObject, NSStatusBar,
     NSVariableStatusItemLength)
@@ -45,8 +44,7 @@ class MenuBar:
                 menu.addItem_(NSMenuItem.separatorItem())
                 continue
             key, title = entry
-            item = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, "run:", system.HOTKEYS.get(key, ""))
-            item.setKeyEquivalentModifierMask_(1 << 17 | 1 << 18)  # Shift, Ctrl
+            item = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, "run:", "")
             item.setTarget_(self.target)
             item.setRepresentedObject_(key)
             menu.addItem_(item)
@@ -65,6 +63,17 @@ class MenuBar:
         self.items["record"].setTitle_("Zatrzymaj nagrywanie" if on else "Nagrywaj ekran")
         for key in ("full", "region"):
             self.items[key].setEnabled_(not on)
+
+    def set_hotkeys(self, combos):
+        masks = {"Shift": 1 << 17, "Ctrl": 1 << 18, "Option": 1 << 19, "Cmd": 1 << 20}
+        for action, combo in combos.items():
+            *modifiers, key = combo.split("+")
+            self.items[action].setKeyEquivalent_(
+                key.lower() if len(key) == 1 else chr(0xF703 + int(key[1:])))  # 0xF704 = NSF1FunctionKey
+            self.items[action].setKeyEquivalentModifierMask_(sum(masks[m] for m in modifiers))
+
+    def close(self):
+        NSStatusBar.systemStatusBar().removeStatusItem_(self.status)
 
 
 def activate():

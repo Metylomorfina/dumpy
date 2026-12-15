@@ -12,6 +12,7 @@ Oryginał zostaje; jeśli wynik byłby większy od niego, nie jest zapisywany.
 Wyjątek: HEIC (zdjęcia z iPhone'a) zapisuje się zawsze, także gdy wyjdzie większy.
 
 Skróty globalne: Ctrl+Shift+3 cały ekran, Ctrl+Shift+4 obszar, Ctrl+Shift+5 start/stop nagrywania.
+Można je zmienić w Ustawieniach, w zakładce Skróty.
 
 Test: `python test_app.py`
 
@@ -20,7 +21,7 @@ Samodzielna aplikacja (budować osobno na każdym systemie, wymaga `pip install 
     ./build_mac.sh
     pyinstaller --windowed --name Dumpy --icon logo/dumpy.png --collect-all imageio_ffmpeg --collect-all pillow_heif --collect-all tkinterdnd2 app.py     # Windows
 
-Na macOS aplikacja działa z ikony w górnym pasku, na Windowsie ze zwykłego okna.
+Aplikacja działa z ikony w górnym pasku (macOS) lub przy zegarze (Windows).
 
 macOS: za pierwszym razem trzeba zezwolić na nagrywanie ekranu (Ustawienia → Prywatność i ochrona).
 Bez zgody na obrazie widać samą tapetę.

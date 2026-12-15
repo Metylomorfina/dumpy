@@ -23,7 +23,9 @@ pillow_heif.register_heif_opener()
 MAC = sys.platform == "darwin"
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 if MAC:
-    import menubar
+    from menubar import MenuBar, activate
+else:
+    from tray import MenuBar
 NO_WINDOW = 0 if MAC else subprocess.CREATE_NO_WINDOW
 # konwersja w tle z niskim priorytetem, żeby nie spowalniała komputera
 NICE = ["nice", "-n", "10"] if MAC else []
@@ -56,13 +58,19 @@ VIDEO_FILES = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".wmv", ".flv", 
 
 def load_config():
     cfg = {"image": next(iter(IMAGE)), "video": next(iter(VIDEO)),
-           "folder": str(Path.home() / "Pictures" / "Dumpy")}
+           "folder": str(Path.home() / "Pictures" / "Dumpy"),
+           "hotkeys": dict(system.DEFAULT_HOTKEYS)}
     try:
         saved = json.loads(CONFIG.read_text("utf-8"))
         for key, valid in (("image", IMAGE), ("video", VIDEO), ("folder", None)):
             value = saved.get(key)
             if isinstance(value, str) and value and (valid is None or value in valid):
                 cfg[key] = value
+        hotkeys = {k: c for k, c in saved.get("hotkeys", {}).items()
+                   if k in cfg["hotkeys"] and system.valid_combo(c)}
+        merged = cfg["hotkeys"] | hotkeys
+        if len(set(merged.values())) == len(merged):
+            cfg["hotkeys"] = merged
     except (OSError, ValueError, AttributeError):
         pass
     return cfg
@@ -180,7 +188,7 @@ def start_recording(raw, log):
 
 
 class App:
-    def __init__(self, root):
+    def __init__(self, root, clicks):
         self.root = root
         self.cfg = load_config()
         self.pool = ThreadPoolExecutor(2)  # przy zamykaniu Python czeka, aż zapisy się skończą
@@ -191,8 +199,11 @@ class App:
 
         root.title("Dumpy")
         root.resizable(False, False)
-        f = ttk.Frame(root, padding=16)
-        f.grid()
+        tabs = ttk.Notebook(root)
+        tabs.grid(padx=12, pady=(12, 0), sticky="nsew")
+        f = ttk.Frame(tabs, padding=16)
+        tabs.add(f, text="Ogólne")
+        tabs.add(self.hotkeys_tab(tabs), text="Skróty")
         self.buttons = [
             ttk.Button(f, text="Cały ekran", command=lambda: self.shoot(self.grab_full)),
             ttk.Button(f, text="Zaznacz obszar", command=lambda: self.shoot(self.grab_region)),
@@ -211,45 +222,109 @@ class App:
         ttk.Button(f, text="Folder…", command=self.pick_folder).grid(row=3, column=0, padx=4, sticky="ew")
         self.folder = ttk.Label(f, text=self.cfg["folder"], wraplength=360)
         self.folder.grid(row=3, column=1, columnspan=2, sticky="w")
-        self.status = ttk.Label(f, text="Pliki możesz też przeciągnąć w lewy dolny róg ekranu.\n"
-                                           "Skróty z Ctrl+Shift: 3 cały ekran, 4 obszar, 5 nagrywanie", wraplength=480)
+        self.status = ttk.Label(root, text="Pliki możesz też przeciągnąć w lewy dolny róg ekranu.", wraplength=480)
         self.autostart = tk.BooleanVar(value=system.autostart_enabled())
         box = ttk.Checkbutton(f, text="Uruchamiaj po zalogowaniu", variable=self.autostart,
                               command=self.toggle_autostart)
         box.grid(row=4, column=0, columnspan=3, sticky="w", padx=4, pady=(12, 0))
         if not getattr(sys, "frozen", False):  # z kodu nie ma czego wpisać do autostartu
             box.state(["disabled"])
-        self.status.grid(row=5, column=0, columnspan=3, sticky="w", padx=4, pady=(12, 0))
-        root.protocol("WM_DELETE_WINDOW", root.withdraw if MAC else self.close)
-        self.clicks = queue.Queue()  # menu i skróty klawiszowe, obsługuje je tick
+        self.status.grid(sticky="w", padx=16, pady=12)
+        root.protocol("WM_DELETE_WINDOW", self.hide_window)
+        self.clicks = clicks  # menu i skróty klawiszowe, obsługuje je tick
         self.actions = {
             "full": lambda: self.shoot(self.grab_full), "region": lambda: self.shoot(self.grab_region),
             "record": self.toggle_recording, "settings": self.show_window, "quit": self.close}
-        if MAC:
+        self.menubar = MenuBar(self.clicks.put, [
+            *self.HOTKEY_ACTIONS.items(), None, ("settings", "Ustawienia…"), None, ("quit", "Zakończ Dumpy")])
+        if CONFIG.exists():
             root.withdraw()
-            self.menubar = menubar.MenuBar(self.clicks.put, [
-                ("full", "Zrzut całego ekranu"), ("region", "Zrzut obszaru"), ("record", "Nagrywaj ekran"), None,
-                ("settings", "Ustawienia…"), None, ("quit", "Zakończ Dumpy")])
+        else:  # pierwsze uruchomienie: pokaż okno, bo samej ikony łatwo nie zauważyć
+            self.save_config()
+        if MAC:
             root.createcommand("tk::mac::Quit", self.close)
             # ponowne otwarcie aplikacji z Findera pokazuje ustawienia
             root.createcommand("tk::mac::ReopenApplication", self.show_window)
-        taken = system.register_hotkeys(self.clicks.put)
+        self.hotkeys = system.Hotkeys(self.clicks.put)
+        taken = self.hotkeys.set(self.cfg["hotkeys"])
         if taken:
             self.status["text"] = "Skróty zajęte przez inny program: " + ", ".join(
-                f"Ctrl+Shift+{system.HOTKEYS[k]}" for k in taken)
+                self.cfg["hotkeys"][k] for k in taken)
+        self.menubar.set_hotkeys(self.cfg["hotkeys"])
         self.drops = queue.Queue()  # upuszczenie przychodzi spoza pętli Tk, obsługuje je tick
         self.corner = Corner(root, self.drops.put)
         self.tick()
+
+    HOTKEY_ACTIONS = {"full": "Zrzut całego ekranu", "region": "Zrzut obszaru", "record": "Nagrywaj ekran"}
+
+    def hotkeys_tab(self, parent):
+        f = ttk.Frame(parent, padding=16)
+        self.capturing = None
+        self.hotkey_buttons = {}
+        for row, (key, title) in enumerate(self.HOTKEY_ACTIONS.items()):
+            ttk.Label(f, text=title).grid(row=row, column=0, sticky="w", padx=(4, 24), pady=3)
+            b = ttk.Button(f, text=self.cfg["hotkeys"][key], width=28, command=lambda k=key: self.start_capture(k))
+            b.grid(row=row, column=1, pady=3)
+            self.hotkey_buttons[key] = b
+        ttk.Label(f, text="Kliknij skrót, a potem wciśnij nowy. Esc anuluje.").grid(
+            row=3, column=0, columnspan=2, sticky="w", padx=4, pady=(12, 0))
+        self.root.bind("<KeyPress>", self.capture_key)
+        self.root.bind("<FocusOut>", lambda e: e.widget is self.root and self.end_capture())
+        return f
+
+    def start_capture(self, key):
+        self.end_capture()
+        self.hotkeys.set({})  # inaczej obecne skróty zadziałałyby zamiast dać się odczytać
+        self.capturing = key
+        self.hotkey_buttons[key]["text"] = "Wciśnij nowy skrót…"
+        self.root.focus_force()
+
+    def capture_key(self, event):
+        if not self.capturing:
+            return None
+        combo = system.combo_from_event(event)
+        if event.keysym == "Escape":
+            self.end_capture()
+        elif combo and not system.valid_combo(combo):
+            self.status["text"] = f"{combo}: dodaj {'Cmd, Ctrl lub Option' if MAC else 'Ctrl lub Alt'}"
+        elif combo:
+            self.end_capture(combo)
+        return "break"
+
+    def end_capture(self, combo=None):
+        key, self.capturing = self.capturing, None
+        if not key:
+            return
+        old = self.cfg["hotkeys"]
+        new = old | {key: combo} if combo else old
+        if len(set(new.values())) < len(new):
+            self.status["text"] = f"{combo} jest już użyty w Dumpy"
+            new = old
+        if key in self.hotkeys.set(new) and combo:
+            self.status["text"] = f"{combo} jest zajęty przez inny program"
+            new = old
+            self.hotkeys.set(old)
+        if new != old:
+            self.set_config("hotkeys", new)
+            self.status["text"] = f"{self.HOTKEY_ACTIONS[key]}: {combo}"
+        self.hotkey_buttons[key]["text"] = new[key]
+        self.menubar.set_hotkeys(new)
 
     def show_window(self):
         self.root.deiconify()
         self.root.lift()
         if MAC:
-            menubar.activate()
+            activate()
+        else:
+            self.root.focus_force()
+
+    def hide_window(self):
+        self.end_capture()
+        self.root.withdraw()
 
     def error(self, text):
         if MAC:
-            menubar.activate()
+            activate()
         messagebox.showerror("Dumpy", text)
 
     def toggle_autostart(self):
@@ -261,6 +336,9 @@ class App:
 
     def set_config(self, key, value):
         self.cfg[key] = value
+        self.save_config()
+
+    def save_config(self):
         CONFIG.write_text(json.dumps(self.cfg, ensure_ascii=False), "utf-8")
 
     def pick_folder(self):
@@ -287,7 +365,7 @@ class App:
                     self.status["text"] = result
                 else:
                     self.status["text"] = f"{result.name}: {result.stat().st_size / 1e6:.2f} MB"
-                if not self.rec and (MAC or isinstance(result, str)):  # nie wchodzi w kadr nagrania
+                if not self.rec:  # nie wchodzi w kadr nagrania
                     self.corner.message(self.status["text"])
             if self.pending:
                 self.status["text"] += "  (zapisuję kolejne…)"
@@ -309,7 +387,7 @@ class App:
             return
         self.shooting = True
         visible = self.root.state() == "normal"
-        self.root.withdraw()
+        self.hide_window()
         self.corner.hide()
         self.root.after(300, self.shoot_hidden, grab, visible)  # czas na zniknięcie okna z ekranu
 
@@ -397,27 +475,22 @@ class App:
         self.status["text"] = "Nagrywam…"
         for b in self.buttons:
             b.state(["disabled"])
-        if MAC:
-            self.root.withdraw()
-            self.corner.hide()
-            self.menubar.set_recording(True)
-        else:
-            self.root.iconify()
+        self.hide_window()
+        self.corner.hide()
+        self.menubar.set_recording(True)
 
     def stop_recording(self):
         rec, self.rec = self.rec, None
         self.rec_button["text"] = "Nagrywaj"
         for b in self.buttons:
             b.state(["!disabled"])
-        if MAC:
-            self.menubar.set_recording(False)
-        else:
-            self.root.deiconify()
+        self.menubar.set_recording(False)
         self.submit(finish_recording, *rec, self.cfg["video"])
 
     def close(self):
         if self.rec:
             self.stop_recording()
+        self.menubar.close()
         self.root.destroy()
 
 
@@ -436,11 +509,14 @@ def finish_recording(proc, raw, log, fmt):
 
 
 if __name__ == "__main__":
+    clicks = queue.Queue()
     if not MAC:
+        if not system.single_instance(lambda: clicks.put("settings")):
+            sys.exit()
         import ctypes
         ctypes.windll.shcore.SetProcessDpiAwareness(2)  # bez tego zaznaczenie rozjeżdża się przy skalowaniu
     root = tk.Tk()
     if not MAC and getattr(sys, "frozen", False):
         root.iconbitmap(default=sys.executable)  # logo z pliku .exe zamiast piórka Tk
-    App(root)
+    App(root, clicks)
     root.mainloop()

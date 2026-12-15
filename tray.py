@@ -1,0 +1,46 @@
+"""Ikona z menu przy zegarze Windowsa. Ten sam interfejs co menubar.MenuBar na macOS."""
+import pystray
+from PIL import Image, ImageDraw
+
+
+def draw_icon(recording):
+    im = Image.new("RGBA", (64, 64))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((0, 0, 63, 63), 14, fill="#c62828" if recording else "#0d3b3e")
+    if recording:
+        d.rectangle((20, 20, 43, 43), fill="white")
+    else:
+        d.line((14, 14, 14, 50, 50, 50), fill="white", width=8, joint="curve")
+        d.rounded_rectangle((24, 10, 54, 40), 5, fill="#25e2a8")
+    return im
+
+
+class MenuBar:
+    def __init__(self, on_click, items):
+        self.recording = False
+        self.hotkeys = {}
+
+        def entry(key, title):
+            def text(_):
+                label = "Zatrzymaj nagrywanie" if key == "record" and self.recording else title
+                return label + ("\t" + self.hotkeys[key] if key in self.hotkeys else "")
+
+            return pystray.MenuItem(
+                text, lambda: on_click(key), default=key == "settings",  # domyślna pozycja = klik w ikonę
+                enabled=lambda _: not (self.recording and key in ("full", "region")))
+
+        self.icon = pystray.Icon("Dumpy", draw_icon(False), "Dumpy", pystray.Menu(
+            *(pystray.Menu.SEPARATOR if i is None else entry(*i) for i in items)))
+        self.icon.run_detached()
+
+    def set_recording(self, on):
+        self.recording = on
+        self.icon.icon = draw_icon(on)
+        self.icon.update_menu()
+
+    def set_hotkeys(self, combos):
+        self.hotkeys = combos
+        self.icon.update_menu()
+
+    def close(self):
+        self.icon.stop()

@@ -41,7 +41,12 @@ with tempfile.TemporaryDirectory() as d:
         raise AssertionError("brak błędu")
     app.CONFIG = d / "cfg.json"
     app.CONFIG.write_text('{"image": "nieznany", "folder": "/moje"}', "utf-8")
-    assert app.load_config() == {"image": next(iter(app.IMAGE)), "video": next(iter(app.VIDEO)), "folder": "/moje"}
+    assert app.load_config() == {"image": next(iter(app.IMAGE)), "video": next(iter(app.VIDEO)), "folder": "/moje",
+                                 "hotkeys": app.system.DEFAULT_HOTKEYS}
+    for saved, expected in (("Alt+Ctrl+Q" if not app.MAC else "Cmd+Ctrl+Q", None), ("Shift+Q", "Ctrl+Shift+3"),
+                            ("Ctrl+Shift+4", "Ctrl+Shift+3"), ("Ctrl+?", "Ctrl+Shift+3"), (7, "Ctrl+Shift+3")):
+        app.CONFIG.write_text(app.json.dumps({"hotkeys": {"full": saved, "obcy": "Ctrl+A"}}), "utf-8")
+        assert app.load_config()["hotkeys"] == app.system.DEFAULT_HOTKEYS | {"full": expected or saved}, saved
     app.CONFIG.write_text("[]", "utf-8")
     assert app.load_config()["video"] in app.VIDEO
     # pliki upuszczone w rogu
