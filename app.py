@@ -15,6 +15,7 @@ import imageio_ffmpeg
 import pillow_heif
 from PIL import Image, ImageGrab
 
+import system
 from corner import Corner
 
 pillow_heif.register_heif_opener()
@@ -186,6 +187,7 @@ class App:
         self.results = queue.Queue()
         self.pending = 0
         self.rec = None
+        self.shooting = False
 
         root.title("Dumpy")
         root.resizable(False, False)
@@ -209,21 +211,32 @@ class App:
         ttk.Button(f, text="Folder…", command=self.pick_folder).grid(row=3, column=0, padx=4, sticky="ew")
         self.folder = ttk.Label(f, text=self.cfg["folder"], wraplength=360)
         self.folder.grid(row=3, column=1, columnspan=2, sticky="w")
-        self.status = ttk.Label(f, text="Gotowe. Pliki możesz też przeciągnąć w lewy dolny róg ekranu.", wraplength=480)
-        self.status.grid(row=4, column=0, columnspan=3, sticky="w", padx=4, pady=(12, 0))
+        self.status = ttk.Label(f, text="Pliki możesz też przeciągnąć w lewy dolny róg ekranu.\n"
+                                           "Skróty z Ctrl+Shift: 3 cały ekran, 4 obszar, 5 nagrywanie", wraplength=480)
+        self.autostart = tk.BooleanVar(value=system.autostart_enabled())
+        box = ttk.Checkbutton(f, text="Uruchamiaj po zalogowaniu", variable=self.autostart,
+                              command=self.toggle_autostart)
+        box.grid(row=4, column=0, columnspan=3, sticky="w", padx=4, pady=(12, 0))
+        if not getattr(sys, "frozen", False):  # z kodu nie ma czego wpisać do autostartu
+            box.state(["disabled"])
+        self.status.grid(row=5, column=0, columnspan=3, sticky="w", padx=4, pady=(12, 0))
         root.protocol("WM_DELETE_WINDOW", root.withdraw if MAC else self.close)
-        self.clicks = queue.Queue()
+        self.clicks = queue.Queue()  # menu i skróty klawiszowe, obsługuje je tick
+        self.actions = {
+            "full": lambda: self.shoot(self.grab_full), "region": lambda: self.shoot(self.grab_region),
+            "record": self.toggle_recording, "settings": self.show_window, "quit": self.close}
         if MAC:
             root.withdraw()
-            self.actions = {
-                "full": lambda: self.shoot(self.grab_full), "region": lambda: self.shoot(self.grab_region),
-                "record": self.toggle_recording, "settings": self.show_window, "quit": self.close}
             self.menubar = menubar.MenuBar(self.clicks.put, [
                 ("full", "Zrzut całego ekranu"), ("region", "Zrzut obszaru"), ("record", "Nagrywaj ekran"), None,
                 ("settings", "Ustawienia…"), None, ("quit", "Zakończ Dumpy")])
             root.createcommand("tk::mac::Quit", self.close)
             # ponowne otwarcie aplikacji z Findera pokazuje ustawienia
             root.createcommand("tk::mac::ReopenApplication", self.show_window)
+        taken = system.register_hotkeys(self.clicks.put)
+        if taken:
+            self.status["text"] = "Skróty zajęte przez inny program: " + ", ".join(
+                f"Ctrl+Shift+{system.HOTKEYS[k]}" for k in taken)
         self.drops = queue.Queue()  # upuszczenie przychodzi spoza pętli Tk, obsługuje je tick
         self.corner = Corner(root, self.drops.put)
         self.tick()
@@ -238,6 +251,13 @@ class App:
         if MAC:
             menubar.activate()
         messagebox.showerror("Dumpy", text)
+
+    def toggle_autostart(self):
+        try:
+            system.set_autostart(self.autostart.get())
+        except OSError as e:
+            self.error(f"Nie udało się zmienić autostartu: {e}")
+        self.autostart.set(system.autostart_enabled())
 
     def set_config(self, key, value):
         self.cfg[key] = value
@@ -285,6 +305,9 @@ class App:
 
     # --- zrzuty ---
     def shoot(self, grab):
+        if self.rec or self.shooting:  # skrót klawiszowy działa też w trakcie innego zrzutu
+            return
+        self.shooting = True
         visible = self.root.state() == "normal"
         self.root.withdraw()
         self.corner.hide()
@@ -297,6 +320,7 @@ class App:
             self.error(f"Nie udało się zrobić zrzutu: {e}")
             im = None
         finally:
+            self.shooting = False
             if visible:
                 self.root.deiconify()
         if im:
@@ -359,6 +383,8 @@ class App:
     def toggle_recording(self):
         if self.rec:
             self.stop_recording()
+            return
+        if self.shooting:
             return
         try:
             raw = new_path(self.cfg["folder"], ".raw.mkv")

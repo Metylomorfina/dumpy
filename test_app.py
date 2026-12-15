@@ -100,6 +100,12 @@ with tempfile.TemporaryDirectory() as d:
         assert src.exists()
     assert "→" in app.compress_file(d / "yuv420p.mkv", out, webp, list(app.VIDEO)[4])
 
+    if app.MAC:
+        app.system.AGENT = d / "agents" / "x.plist"
+        for on in (True, False, False):
+            app.system.set_autostart(on)
+            assert app.system.autostart_enabled() == on
+
     before = sorted(out.iterdir())
     (d / "x.pdf").write_bytes(b"%PDF")
     Image.new("I;16", (9, 9)).save(d / "16.png")

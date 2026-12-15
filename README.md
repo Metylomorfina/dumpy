@@ -11,6 +11,8 @@ wybranym w oknie i zapisany w wybranym folderze. Aplikacja musi być włączona,
 Oryginał zostaje; jeśli wynik byłby większy od niego, nie jest zapisywany.
 Wyjątek: HEIC (zdjęcia z iPhone'a) zapisuje się zawsze, także gdy wyjdzie większy.
 
+Skróty globalne: Ctrl+Shift+3 cały ekran, Ctrl+Shift+4 obszar, Ctrl+Shift+5 start/stop nagrywania.
+
 Test: `python test_app.py`
 
 Samodzielna aplikacja (budować osobno na każdym systemie, wymaga `pip install pyinstaller`):

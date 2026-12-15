@@ -1,4 +1,5 @@
 """Ikona z menu w górnym pasku macOS."""
+import system
 from AppKit import (
     NSApp, NSBezierPath, NSColor, NSImage, NSMakeRect, NSMenu, NSMenuItem, NSObject, NSStatusBar,
     NSVariableStatusItemLength)
@@ -44,7 +45,8 @@ class MenuBar:
                 menu.addItem_(NSMenuItem.separatorItem())
                 continue
             key, title = entry
-            item = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, "run:", "")
+            item = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, "run:", system.HOTKEYS.get(key, ""))
+            item.setKeyEquivalentModifierMask_(1 << 17 | 1 << 18)  # Shift, Ctrl
             item.setTarget_(self.target)
             item.setRepresentedObject_(key)
             menu.addItem_(item)
