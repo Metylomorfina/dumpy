@@ -180,14 +180,14 @@ same key), finishes any running work, swaps the files and starts again. If the s
 
 On Windows the first start after an update can take a minute or two while Defender scans the new files.
 
-Version 1.0 has no updater, so 1.1 has to be downloaded by hand.
+Version 1.0 has no updater, so a newer version has to be downloaded by hand.
 
 ## Privacy
 
 - There is no account, no telemetry and no upload. Everything is processed on your computer.
 - The only network traffic is the update check and download, both from GitHub.
-- Computer sound is recorded by default, only while you are recording the screen. The microphone is off until you turn it
-  on. Both switches are in the settings.
+- Computer sound is recorded by default, only while you are recording the screen or sound. The microphone is off until you
+  turn it on. Both switches are in the settings.
 - Files go to `Pictures/Dumpy` (you can change the folder), settings to `.dumpy.json` in your home folder.
 - Compressed photos **keep their metadata, including location**. Drop them on "Remove metadata" before
   sharing them.
