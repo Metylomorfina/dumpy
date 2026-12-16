@@ -20,13 +20,15 @@ The interface is available in English and Polish.
 
 - **Full-screen and area screenshots**, saved directly as lossless WebP or as AVIF. No PNG to convert later.
 - **Draw before you save:** pen, line, arrow, rectangle, highlighter and text, in eight colors, with undo.
-  Save the result to a file or copy it to the clipboard.
+  Hide passwords, names or faces under a coarse mosaic. Save the result to a file or copy it to the clipboard.
 - **Screen recording** at 30 fps, lossless by default, compressed in the background after you stop.
 - **Sound in recordings:** what the computer plays, your microphone, or both mixed together. No virtual audio driver needed.
 - **Sound-only recording** of the same sources, saved as lossless FLAC.
 - **Drop-to-compress corner:** drag images or videos into the bottom-left corner of the screen and drop them there.
   Dumpy writes a smaller copy and keeps the original. HEIC photos from an iPhone work too.
-- **Extract sound from a video:** drop it on the upper half of the same panel.
+- **Extract sound from a video:** drop it on the upper left part of the same panel.
+- **Remove metadata:** drop a photo or a video on the right part to get a copy without location, camera and dates. The
+  picture itself is not touched.
 - **Know the cost before you choose:** every format shows its expected size, quality loss and encoding time.
 - **Global shortcuts** that work in any program and can be changed. A separate set always captures without loss,
   whatever format you picked.
@@ -147,7 +149,16 @@ the raw sound takes about 1.4 GB per hour for each source.
 it takes a moment. The file type depends on what is inside: usually M4A, MP3, Opus or FLAC, and MKA for rarer formats.
 Uncompressed sound is packed into FLAC.
 
-**Drop-to-compress corner.** Files dropped in the corner, on the lower half of the panel, are converted to the formats
+**The corner panel.** It appears when you drag a file into the bottom-left corner of the screen:
+
+<img src="docs/corner.png" width="400" alt="Panel with three zones: extract sound, compress, remove metadata">
+
+**Removing metadata.** Works with JPG, PNG, WebP, HEIC, AVIF and videos. Dumpy cuts out or blanks only the metadata and never
+encodes again, so every pixel stays the same. It keeps what is needed to show the file correctly: the rotation and the
+color profile. It also drops extra images that phones attach to a JPG, such as previews and HDR gain maps, because they
+carry their own metadata.
+
+**Drop-to-compress corner.** Files dropped in the corner, on the lower left part of the panel, are converted to the formats
 chosen in the settings.
 
 - The original always stays, and existing files are never overwritten.
@@ -178,7 +189,8 @@ Version 1.0 has no updater, so 1.1 has to be downloaded by hand.
 - Computer sound is recorded by default, only while you are recording the screen. The microphone is off until you turn it
   on. Both switches are in the settings.
 - Files go to `Pictures/Dumpy` (you can change the folder), settings to `.dumpy.json` in your home folder.
-- Compressed photos **keep their metadata, including location**. Keep that in mind before sharing them.
+- Compressed photos **keep their metadata, including location**. Drop them on "Remove metadata" before
+  sharing them.
 
 ## Limitations
 
@@ -206,7 +218,8 @@ the Python 3.14 installer from python.org.
 | `app.py` | main program, settings window, formats, encoding, recording |
 | `editor.py` | area selection and drawing |
 | `audio.py` | computer sound and microphone |
-| `corner.py` | drop-to-compress corner |
+| `corner.py` | panel in the corner of the screen |
+| `metadata.py` | removing metadata from images |
 | `lang.py` | Polish translation of the interface |
 | `system.py` | shortcuts, clipboard, start at login |
 | `menubar.py`, `tray.py` | icon and menu on macOS and Windows |

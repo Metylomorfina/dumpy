@@ -15,7 +15,7 @@ from lang import tr
 
 MAC = sys.platform == "darwin"
 TOOLS = {"pen": "Pen", "line": "Line", "arrow": "Arrow", "rect": "Rectangle", "marker": "Highlighter",
-         "text": "Text"}
+         "hide": "Hide", "text": "Text"}
 MOD = "Cmd" if MAC else "Ctrl"
 HINTS = TOOLS | {"color": "Color", "undo": "Undo ({}+Z)", "copy": "Copy ({}+C)",
                  "save": "Save ({}+S or Enter)", "cancel": "Close (Esc)"}
@@ -46,6 +46,8 @@ ICONS = {  # polylines on a 32×32 grid
     "rect": [rounded(9, 10.5, 23, 21.5, 2)],
     "marker": [(12.5, 16.5, 19.3, 8.8, 23.7, 12.7, 16.9, 20.4, 12.5, 16.5), (12.5, 16.5, 11.5, 20, 13.3, 21.5, 16.9, 20.4),
                (9, 24, 23, 24)],
+    "hide": [(9.5, 9.5, 22.5, 9.5, 22.5, 22.5, 9.5, 22.5, 9.5, 9.5), (9.5, 13.8, 22.5, 13.8), (9.5, 18.2, 22.5, 18.2),
+             (13.8, 9.5, 13.8, 22.5), (18.2, 9.5, 18.2, 22.5)],
     "text": [(10.5, 12.5, 10.5, 10, 21.5, 10, 21.5, 12.5), (16, 10, 16, 22.5)],
     "undo": [(12.5, 9, 9, 12.5, 12.5, 16), (9, 12.5, *arc(18.5, 17, 4.5, -90, 90), 13, 21.5)],
     "copy": [rounded(12.5, 12.5, 23, 23, 2), (19.5, 9.5, 19, 9, *arc(11, 11, 2, 270, 180), 9, 19, 9.5, 19.5)],
@@ -54,7 +56,7 @@ ICONS = {  # polylines on a 32×32 grid
 }
 
 
-# --- shapes: ("line", points, color, width, opacity), ("poly", points, color),
+# --- shapes: ("line", points, color, width, opacity), ("poly", points, color), ("block", (x0, y0, x1, y1), color),
 # ("text", (x, y), color, size, text) typed by the user, ("ui", ...) the same but in the system font
 def shapes(tool, color, points, text, u):
     (x0, y0), (x1, y1) = points[0], points[-1]
@@ -73,6 +75,21 @@ def shapes(tool, color, points, text, u):
                 ("poly", (x1, y1, bx - dy * .45, by + dx * .45, bx + dy * .45, by - dx * .45), color)]
     flat = tuple(v for p in points for v in p)
     return [("line", flat, color, 16 * u, .4) if tool == "marker" else ("line", flat, color, 3 * u, 1)]
+
+
+def mosaic(im, k, points, u):
+    """Blocks that cover part of the image so that it cannot be read back: few, large and with rounded colors."""
+    (ax, ay), (bx, by) = points[0], points[-1]
+    x0, y0 = math.floor(min(ax, bx) * k), math.floor(min(ay, by) * k)
+    x1, y1 = max(math.ceil(max(ax, bx) * k), x0 + 1), max(math.ceil(max(ay, by) * k), y0 + 1)
+    side = max(16 * u * k, (x1 - x0) / 30, (y1 - y0) / 30)
+    nx, ny = math.ceil((x1 - x0) / side), math.ceil((y1 - y0) / side)
+    xs = [x0 + round((x1 - x0) * i / nx) for i in range(nx + 1)]
+    ys = [y0 + round((y1 - y0) * i / ny) for i in range(ny + 1)]
+    small = im.crop((x0, y0, x1, y1)).convert("RGB").resize((nx, ny), Image.Resampling.BOX)
+    return [("block", (xs[i] / k, ys[j] / k, xs[i + 1] / k, ys[j + 1] / k),
+             "#%02x%02x%02x" % tuple(v // 32 * 32 + 16 for v in small.getpixel((i, j))))
+            for j in range(ny) for i in range(nx) if xs[i] < xs[i + 1] and ys[j] < ys[j + 1]]
 
 
 def bounds(shape):
@@ -121,6 +138,10 @@ def render(im, shape_list, k, box):
                 d.text((points[0] * k - left, points[1] * k - top + i * sum(font.getmetrics())), line,
                        fill=color, font=font)
             continue
+        if kind == "block":
+            x0, y0, x1, y1 = (round(v * k) for v in points)
+            out.paste(color, (x0 - left, y0 - top, x1 - left, y1 - top))
+            continue
         x0, y0, x1, y1 = bounds(shape)
         part = (max(left, math.floor(x0 * k)), max(top, math.floor(y0 * k)),
                 min(right, math.ceil(x1 * k)), min(bottom, math.ceil(y1 * k)))
@@ -161,7 +182,9 @@ class Editor:
         return None
 
     def annotations(self):
-        return [s for item in self.items for s in shapes(*item, self.u)]
+        return [s for item in self.items for s in (
+            mosaic(self.surface.im, self.surface.scale, item[2], self.u) if item[0] == "hide"
+            else shapes(*item, self.u))]
 
     # --- appearance ---
     def layout(self):
@@ -217,7 +240,7 @@ class Editor:
     def scene(self):
         u, box = self.u, self.box()
         if not box:
-            text = "Zaznacz obszar. Esc anuluje."
+            text = tr("Select an area. Esc cancels.")
             return self.label((self.size[0] - self.label_width(text)) / 2, 60 * u, text)
         x0, y0, x1, y1 = box
         out = [("line", (x0 - u, y0 - u, x1 + u, y0 - u, x1 + u, y1 + u, x0 - u, y1 + u, x0 - u, y0 - u),
@@ -433,7 +456,7 @@ if MAC:
     import objc
     from AppKit import (
         NSApp, NSBezierPath, NSBox, NSColor, NSFont, NSFontAttributeName, NSForegroundColorAttributeName, NSImage,
-        NSImageView, NSMakeRect, NSStatusWindowLevel, NSString, NSWorkspace)
+        NSImageView, NSMakeRect, NSRectFill, NSStatusWindowLevel, NSString, NSWorkspace)
 
     from menubar import activate
 
@@ -464,6 +487,10 @@ if MAC:
                         NSFontAttributeName: ui_font(size) if kind == "ui" else NSFont.fontWithName_size_("Arial", size),
                         NSForegroundColorAttributeName: ns_color(color)})
                     continue
+                if kind == "block":
+                    ns_color(color).set()
+                    NSRectFill(NSMakeRect(points[0], points[1], points[2] - points[0], points[3] - points[1]))
+                    continue
                 path = NSBezierPath.bezierPath()
                 path.moveToPoint_(points[:2])
                 for i in range(2, len(points), 2):
@@ -480,7 +507,7 @@ if MAC:
 
     class Surface:
         def __init__(self, top, im, size, path):
-            self.size, self.scale = size, im.width / size[0]
+            self.im, self.size, self.scale = im, size, im.width / size[0]
             title = f"Dumpy {top}"  # closed windows stay on the list for a while, so the title has to differ every time
             top.title(title)
             top.update_idletasks()
@@ -527,7 +554,7 @@ if MAC:
 else:
     class Surface:
         def __init__(self, top, im, size, path):
-            self.size, self.scale = size, 1
+            self.im, self.size, self.scale = im, size, 1
             self.canvas = tk.Canvas(top, highlightthickness=0)
             self.canvas.pack(fill="both", expand=True)
             self.bright, self.dark, self.view = (
@@ -563,6 +590,8 @@ else:
                 font = "Segoe UI" if kind == "ui" else "Arial"
                 return self.canvas.create_text(*points, text=rest[1], fill=color, anchor="nw",
                                                font=(font, -round(rest[0]))), None
+            if kind == "block":
+                return self.canvas.create_rectangle(*points, fill=color, width=0), None
             x0, y0, x1, y1 = bounds(shape)
             # Tk on Windows has no anti-aliasing; large shapes stay raw, because images for them would slow drawing down
             if (x1 - x0) * (y1 - y0) < 250_000 or kind == "line" and rest[1] < 1:

@@ -19,6 +19,7 @@ from PIL import Image, ImageGrab
 import audio
 import editor
 import lang
+import metadata
 import system
 import update
 from corner import Corner
@@ -232,6 +233,24 @@ def extract_sound(src, folder):
 def file_info(src):
     return subprocess.run([FFMPEG, "-hide_banner", "-i", src], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                           errors="replace", creationflags=NO_WINDOW).stderr
+
+
+def remove_metadata(src, folder):
+    """Saves a copy of a dropped file without location, camera and dates; the picture and sound stay identical."""
+    check_dropped(src)
+    dst = reserve_path(folder, src.stem, src.suffix.lower())
+    try:
+        if src.suffix.lower() in VIDEO_FILES:
+            # only picture, sound and subtitles: phones add separate tracks with location
+            encode(src, dst, ["-map", "0:V", "-map", "0:a?", "-map", "0:s?", "-c", "copy", "-map_metadata", "-1",
+                              "-map_metadata:s", "-1", "-fflags", "+bitexact"])
+        elif not metadata.clean(src, dst):
+            raise ValueError
+    except (OSError, ValueError, LookupError):
+        dst.unlink(missing_ok=True)
+        raise RuntimeError(tr("{}: cannot remove metadata from this file (works with JPG, PNG, WebP, HEIC, AVIF "
+                              "and videos)").format(src.name))
+    return tr("{}: saved without metadata").format(dst.name)
 
 
 def compress_file(src, folder, image_fmt, video_fmt):
@@ -654,14 +673,17 @@ class App:
             handle, value = self.update_results.get()
             self.root.after_idle(handle, value)
         while not self.drops.empty():
-            paths, extract = self.drops.get()
+            paths, action = self.drops.get()
             for path in paths:
-                if extract:
+                if action == "extract":
                     self.submit(extract_sound, Path(path), self.cfg["folder"])
+                elif action == "clean":
+                    self.submit(remove_metadata, Path(path), self.cfg["folder"])
                 else:
                     self.submit(compress_file, Path(path), self.cfg["folder"], self.cfg["image"], self.cfg["video"])
             self.corner.message(
-                (tr("Extracting sound, files: {}") if extract else tr("Compressing, files: {}")).format(len(paths)))
+                {"extract": tr("Extracting sound, files: {}"), "clean": tr("Removing metadata, files: {}"),
+                 "compress": tr("Compressing, files: {}")}[action].format(len(paths)))
         if not self.shooting:  # selecting an area is not dragging a file into the corner
             self.corner.tick()
         self.root.after(100, self.tick)

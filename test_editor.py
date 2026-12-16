@@ -1,4 +1,6 @@
 """python test_editor.py"""
+import math
+
 from PIL import Image, ImageChops
 
 import editor
@@ -6,6 +8,7 @@ import editor
 
 class Surface:
     scale = 2
+    im = Image.effect_noise((2000, 1200), 60).convert("RGB")
 
     def text_width(self, text, size):
         return len(text) * 8
@@ -68,10 +71,10 @@ e.key("Escape", "\x1b", False)
 assert not done and not e.typing, "Esc finishes typing first"
 stroke(e, (300, 350))
 e.key("z", "", True)  # empty text disappears on its own, undo leaves the previous one
-assert len(e.items) == 5
+assert len(e.items) == 6
 e.click("text"), e.click("line")
 stroke(e, (250, 350), (250, 350))
-assert len(e.items) == 5, "a line without length"
+assert len(e.items) == 6, "a line without length"
 x, y = e.buttons()["color"]
 stroke(e, (x + 5, y + 5))
 x, y = e.buttons()["#1e88e5"]
@@ -93,7 +96,7 @@ plain = im.crop((400, 200, 1000, 800))
 out = editor.render(im, [], 2, e.box())
 assert out.size == (600, 600) and ImageChops.difference(out, plain).getbbox() is None
 assert out.info["icc_profile"] == b"profil"
-for item in e.items + [["text", "#000000", [(250, 350)], "Zażółć"]]:
+for item in [i for i in e.items if i[0] != "hide"] + [["text", "#000000", [(250, 350)], "Zażółć"]]:
     shape = editor.shapes(*item, 1)
     out = editor.render(im, shape, 2, e.box())
     diff = ImageChops.difference(out, plain).getbbox()
@@ -101,6 +104,21 @@ for item in e.items + [["text", "#000000", [(250, 350)], "Zażółć"]]:
     assert diff, item[0]
     assert diff[0] >= min(a[0] for a in areas) * 2 - 401 and diff[1] >= min(a[1] for a in areas) * 2 - 201, item[0]
     assert diff[2] <= max(a[2] for a in areas) * 2 - 399 and diff[3] <= max(a[3] for a in areas) * 2 - 199, item[0]
+
+# hiding: no original pixel survives, also for fractions of a pixel and drawing from right to left
+secret = Image.new("RGB", (W * 2, H * 2), "#ffffff")
+secret.paste("#ff0000", (500, 300, 700, 341))
+for k, points in ((2, [(350.3, 170.7), (249.8, 149.9)]), (1.5, [(333, 200), (467, 228)])):
+    blocks = editor.mosaic(secret, k, points, 1)
+    out = editor.render(secret, blocks, k, (0, 0, W * 2 / k, H * 2 / k))
+    xs, ys = sorted(p[0] * k for p in points), sorted(p[1] * k for p in points)
+    colors = out.crop((int(xs[0]), int(ys[0]), math.ceil(xs[1]), math.ceil(ys[1]))).getcolors()
+    assert colors and len(colors) <= len(blocks) and all(v % 32 == 16 for _, color in colors for v in color), colors
+    out.paste("#ffffff", (int(xs[0]), int(ys[0]), math.ceil(xs[1]), math.ceil(ys[1])))
+    secret.paste("#ffffff", (500, 300, 700, 341))
+    assert ImageChops.difference(out, secret).getbbox() is None, "nothing changes outside"
+    secret.paste("#ff0000", (500, 300, 700, 341))
+assert len(editor.mosaic(secret, 2, [(0, 0), (W, H)], 1)) <= 900, "large areas stay fast"
 
 # area without hole: every point covered exactly once
 for hole in ((2, 3, 6, 7), (0, 0, 0, 0), (-5, 2, 4, 30), (20, 20, 30, 30), (0, 0, 10, 10), (4, -3, 12, 5)):
@@ -114,7 +132,7 @@ for x0 in range(0, 1000, 90):
     for y0 in range(0, 600, 70):
         for w, h in ((5, 5), (80, 300), (W, H)):
             box = x0, y0, min(x0 + w, W), min(y0 + h, H)
-            (sx, sy), (bx, by) = editor.place_bars(box, (0, 0, W, H), (42, 276), (106, 42), 10)
-            assert 0 <= sx <= W - 42 and 0 <= sy <= H - 276 and 0 <= bx and by <= H - 42, box
+            (sx, sy), (bx, by) = editor.place_bars(box, (0, 0, W, H), (42, 308), (106, 42), 10)
+            assert 0 <= sx <= W - 42 and 0 <= sy <= H - 308 and 0 <= bx and by <= H - 42, box
             assert bx + 106 <= sx, box
 print("OK")

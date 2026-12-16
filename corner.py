@@ -4,8 +4,12 @@ import time
 
 from lang import tr
 
-WIDTH, HEIGHT = 240, 130
-ACTIONS = ("Compress", "Extract sound")  # from the bottom, so the corner itself still means compressing
+WIDTH, HEIGHT = 400, 130
+ZONES = {  # action: text, x, y from the bottom, width, height; the corner itself means compressing
+    "compress": ("Compress", 0, 0, 240, 65),
+    "extract": ("Extract sound", 0, 65, 240, 65),
+    "clean": ("Remove metadata", 240, 0, 160, 130),
+}
 
 if sys.platform == "darwin":
     import objc
@@ -35,7 +39,7 @@ if sys.platform == "darwin":
             urls = info.draggingPasteboard().readObjectsForClasses_options_([NSURL], None) or []
             paths = [u.path() for u in urls if u.isFileURL()]
             if paths:
-                self.on_drop(paths, self.extract)
+                self.on_drop(paths, self.action)
             return bool(paths)
 
     class Panel:
@@ -60,18 +64,20 @@ if sys.platform == "darwin":
             self.label = self._label(NSMakeRect(12, 20, WIDTH - 24, HEIGHT - 50))
             glass.addSubview_(self.label)
             self.zones = []
-            for i in range(len(ACTIONS)):
-                zone = DropView.alloc().initWithFrame_(NSMakeRect(0, i * HEIGHT / 2, WIDTH, HEIGHT / 2))
-                zone.on_drop, zone.extract = on_drop, i == 1
+            for action, (_, x, y, width, height) in ZONES.items():
+                zone = DropView.alloc().initWithFrame_(NSMakeRect(x, y, width, height))
+                zone.on_drop, zone.action = on_drop, action
                 zone.setWantsLayer_(True)
                 zone.registerForDraggedTypes_([NSPasteboardTypeFileURL])
-                zone.label = self._label(NSMakeRect(12, HEIGHT / 4 - 12, WIDTH - 24, 22))
+                zone.label = self._label(NSMakeRect(8, height / 2 - 12, width - 16, 22))
                 zone.addSubview_(zone.label)
                 glass.addSubview_(zone)
                 self.zones.append(zone)
-            self.line = NSBox.alloc().initWithFrame_(NSMakeRect(16, HEIGHT / 2, WIDTH - 32, 1))
-            self.line.setBoxType_(2)  # separator
-            glass.addSubview_(self.line)
+            self.lines = [NSBox.alloc().initWithFrame_(NSMakeRect(*frame))
+                          for frame in ((16, 65, 208, 1), (240, 16, 1, 98))]
+            for line in self.lines:
+                line.setBoxType_(2)  # separator
+                glass.addSubview_(line)
             self.window.setOpaque_(False)
             self.window.setBackgroundColor_(NSColor.clearColor())
             self.window.setContentView_(glass)
@@ -89,12 +95,12 @@ if sys.platform == "darwin":
             return p.x, p.y, bool(NSEvent.pressedMouseButtons() & 1)
 
         def show(self, text):
-            """text: a message, or None for the two drop zones."""
+            """text: a message, or None for the drop zones."""
             self.label.setStringValue_(text or "")
-            self.line.setHidden_(text is not None)
-            for zone, action in zip(self.zones, ACTIONS):
-                zone.setHidden_(text is not None)
-                zone.label.setStringValue_(tr(action))
+            for view in (*self.lines, *self.zones):
+                view.setHidden_(text is not None)
+            for zone in self.zones:
+                zone.label.setStringValue_(tr(ZONES[zone.action][0]))
             self.window.orderFrontRegardless()
 
         def hide(self):
@@ -115,26 +121,26 @@ else:
             self.window.overrideredirect(True)
             self.window.attributes("-topmost", True)
             self.window["bg"] = "#5a5a5a"  # visible as a line between the zones
-            style = {"font": ("Segoe UI", 12), "wraplength": WIDTH - 24, "bg": "#1e1e1e", "fg": "#ffffff"}
-            self.label = tk.Label(self.window, **style)
-            self.zones = []
-            for i in range(len(ACTIONS)):
-                zone = tk.Label(self.window, **style)
+            style = {"font": ("Segoe UI", 12), "bg": "#1e1e1e", "fg": "#ffffff"}
+            self.label = tk.Label(self.window, wraplength=WIDTH - 24, **style)
+            self.zones = {}
+            for action, (_, x, y, width, height) in ZONES.items():
+                zone = tk.Label(self.window, wraplength=width - 16, **style)
                 zone.drop_target_register(DND_FILES)
 
                 def hover(event, zone=zone, color="#404040"):
                     zone["bg"] = color
                     return COPY
 
-                def drop(event, zone=zone, extract=i == 1):
+                def drop(event, zone=zone, action=action):
                     zone["bg"] = style["bg"]
-                    on_drop(root.tk.splitlist(event.data), extract)
+                    on_drop(root.tk.splitlist(event.data), action)
                     return COPY
 
                 zone.dnd_bind("<<DropEnter>>", hover)
                 zone.dnd_bind("<<DropLeave>>", lambda e, hover=hover: hover(e, color=style["bg"]))
                 zone.dnd_bind("<<Drop>>", drop)
-                self.zones.append(zone)
+                self.zones[action] = zone
 
         def mouse(self):
             x, y = self.root.winfo_pointerxy()
@@ -142,12 +148,12 @@ else:
             return x, self.root.winfo_screenheight() - 1 - y, bool(pressed)
 
         def show(self, text):
-            """text: a message, or None for the two drop zones."""
+            """text: a message, or None for the drop zones."""
             if text is None:
                 self.label.place_forget()
-                for i, (zone, action) in enumerate(zip(self.zones, ACTIONS)):
-                    zone["text"] = tr(action)
-                    zone.place(x=0, rely=.5 - i / 2, relwidth=1, relheight=.5, height=-1)
+                for action, (title, x, y, width, height) in ZONES.items():
+                    self.zones[action]["text"] = tr(title)
+                    self.zones[action].place(x=x, y=HEIGHT - y - height, width=width - 1, height=height - 1)
             else:
                 self.label["text"] = text
                 self.label.place(x=0, y=0, relwidth=1, relheight=1)

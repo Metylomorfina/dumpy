@@ -63,6 +63,8 @@ PL = {
     "Arrow": "Strzałka",
     "Rectangle": "Ramka",
     "Highlighter": "Zakreślacz",
+    "Hide": "Ukryj",
+    "Select an area. Esc cancels.": "Zaznacz obszar. Esc anuluje.",
     "Text": "Tekst",
     "Color": "Kolor",
     "Undo ({}+Z)": "Cofnij ({}+Z)",
@@ -72,6 +74,11 @@ PL = {
     # messages
     "Compress": "Kompresuj",
     "Extract sound": "Wyciągnij dźwięk",
+    "Remove metadata": "Usuń metadane",
+    "Removing metadata, files: {}": "Usuwam metadane, plików: {}",
+    "{}: saved without metadata": "{}: zapisano bez metadanych",
+    "{}: cannot remove metadata from this file (works with JPG, PNG, WebP, HEIC, AVIF and videos)":
+        "{}: nie da się usunąć metadanych z tego pliku (działa z JPG, PNG, WebP, HEIC, AVIF i filmami)",
     "Extracting sound, files: {}": "Wyciągam dźwięk, plików: {}",
     "Saving…": "Zapisuję…",
     "  (saving more…)": "  (zapisuję kolejne…)",

@@ -4,7 +4,8 @@ import tempfile
 from pathlib import Path
 
 import pillow_heif
-from PIL import Image, ImageChops, ImageOps
+from PIL import Image, ImageChops, ImageCms, ImageOps
+from PIL.PngImagePlugin import PngInfo
 
 import app
 
@@ -167,6 +168,57 @@ with tempfile.TemporaryDirectory() as d:
             assert "keeping the original" in app.compress_file(src, out, webp, fmt)
         assert src.exists()
     assert "→" in app.compress_file(d / "yuv420p.mkv", out, webp, list(app.VIDEO)[4])
+
+    # removing metadata: the picture stays identical, location and the rest are gone
+    exif = Image.Exif()
+    exif[0x010F] = "SecretPhone"
+    exif[0x0112] = 6
+    exif.get_ifd(0x8825)[1] = "N"
+    exif.get_ifd(0x8825)[2] = (52.0, 13.0, 47.0)
+    xmp = b'<x:xmpmeta xmlns:x="adobe:ns:meta/">SecretPlace</x:xmpmeta>'
+    icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    text = PngInfo()
+    text.add_text("Comment", "SecretNote")
+    photo = Image.effect_noise((161, 90), 60).convert("RGB")
+    private = {".jpg": {"comment": b"SecretNote", "progressive": True, "restart_marker_blocks": 3}, ".png": {"pnginfo": text},
+               ".webp": {}, ".avif": {}, ".heic": {}}
+    for ext, options in private.items():
+        src = d / ("private" + ext)
+        if ext == ".heic":
+            photo.info = {"icc_profile": icc}
+            pillow_heif.from_pillow(photo).save(src, exif=exif.tobytes(), xmp=xmp)
+        else:
+            photo.save(src, exif=exif, xmp=xmp, icc_profile=icc, **options)
+        if ext == ".jpg":  # a second image after the end, like previews added by phones
+            src.write_bytes(src.read_bytes() + src.read_bytes())
+        assert b"Secret" in src.read_bytes(), ext
+        assert app.remove_metadata(src, out) == f"private{ext}: saved without metadata"
+        assert b"Secret" not in (out / src.name).read_bytes(), ext
+        with Image.open(src) as a, Image.open(out / src.name) as b:
+            assert a.info["icc_profile"] == b.info["icc_profile"], ext
+            assert not b.getexif().get_ifd(0x8825), ext
+            a, b = ImageOps.exif_transpose(a), ImageOps.exif_transpose(b)
+            assert a.size == b.size and ImageChops.difference(a, b).getbbox() is None, ext
+    src = d / "private.mov"
+    subprocess.run([app.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=64x64:d=1", "-f", "lavfi", "-i",
+                    "sine=d=1", "-pix_fmt", "yuv420p", "-movflags", "use_metadata_tags", "-metadata",
+                    "com.apple.quicktime.location.ISO6709=SecretPlace", "-metadata", "creation_time=2021-02-03T04:05:06Z",
+                    "-metadata:s:v", "handler_name=SecretPhone", src], check=True)
+    assert b"SecretPlace" in src.read_bytes() and b"SecretPhone" in src.read_bytes()
+    app.remove_metadata(src, out)
+    assert b"Secret" not in (out / src.name).read_bytes() and "2021" not in app.file_info(out / src.name)
+    hashes = [subprocess.check_output([app.FFMPEG, "-v", "error", "-i", f, "-map", "0", "-c", "copy", "-f", "streamhash", "-"])
+              for f in (src, out / src.name)]
+    assert hashes[0] == hashes[1]
+    before = sorted(out.iterdir())
+    (d / "fake.jpg").write_bytes(b"\xff\xd8 not a photo")
+    for bad in ("g.gif", "fake.jpg"):
+        try:
+            app.remove_metadata(d / bad, out)
+        except RuntimeError as e:
+            assert "cannot remove metadata" in str(e) and sorted(out.iterdir()) == before
+        else:
+            raise AssertionError(bad)
 
     # the compatible format: plays everywhere, also from an odd size, and keeps colors
     compatible = list(app.VIDEO)[5]
