@@ -115,12 +115,15 @@ The numbers come from a few samples captured on a 4096×2560 screen. Your result
 | VP9, WebM | about −60% | none | 1–2× |
 | AV1, MP4 | about −98% | small | 6–9× |
 | H.264 compatible, MP4 | about −97% | small | 1× |
+| H.264 GPU, MP4 | about −92% | small | 0.5–1× |
 
 Sound is stored as lossless FLAC in MKV, Opus 192 kb/s in WebM and AAC 256 kb/s in MP4. WebM does not allow a lossless
 audio format, so with VP9 only the picture is lossless.
 
 **Which one should I pick?** Keep the defaults if you want every pixel intact. Choose AVIF 95 or AV1 if size matters
 more. Choose H.264 compatible for recordings you send to others: it opens in practically any player, phone and browser.
+H.264 GPU is just as compatible and takes work off the processor, but the files are 2–3 times larger, and on our test Mac
+it was only about 20% faster.
 
 **Why is there no lossless AVIF or AV1?** In our measurements they came out larger than lossless WebP and H.264.
 
@@ -136,6 +139,11 @@ limited to 16383 pixels per side), Dumpy saves a PNG instead of losing the scree
 1. While recording, FFmpeg writes a lossless file with the fastest settings, so that it can keep up with the screen.
 2. After you stop, Dumpy converts that file to your chosen format in the background, at low priority. The raw file is
    deleted only after the conversion succeeds.
+
+**Graphics card.** The H.264 GPU format uses the encoder built into the Mac, or a card from NVIDIA, Intel or AMD on Windows.
+If the card cannot do it, for example because of an old driver or a picture wider than it accepts (4096 pixels for H.264 on
+NVIDIA, so two monitors side by side are usually too wide), the processor encodes the file instead, and the message says
+"without the graphics card". Only encoding moves to the card; reading the raw file and converting colors does not.
 
 Colors are stored as RGB in the lossless formats, so small colored text does not get the blur typical of ordinary video.
 

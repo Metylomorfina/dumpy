@@ -67,7 +67,17 @@ VIDEO = {
     "H.264 compatible (MP4): approx. −97%, loss small, time 1×": (
         ".mp4", "-vf crop=trunc(iw/2)*2:trunc(ih/2)*2 -c:v libx264 -pix_fmt yuv420p -preset veryfast -crf 20 "
                 "-movflags +faststart" + COLORS),
+    "H.264 GPU (MP4): approx. −92%, loss small, time 0.5–1×": (
+        ".mp4", "-vf crop=trunc(iw/2)*2:trunc(ih/2)*2 -c:v gpu -pix_fmt nv12 -movflags +faststart" + COLORS),
 }
+# What encode() tries in place of "gpu", in this order. The processor comes last: the card may be missing, have an old
+# driver or not accept the size (NVIDIA: H.264 up to 4096 pixels wide).
+# Intel Macs have no constant quality; 15 Mb/s was enough for a film on a full 4096×2560 screen.
+GPU = [*(["h264_videotoolbox -b:v 15M"] if MAC else [
+    "h264_nvenc -preset p4 -tune hq -rc vbr -cq 21 -b:v 0 -profile:v high",
+    "h264_qsv -global_quality 21 -profile:v high",
+    "h264_amf -rc cqp -qp_i 21 -qp_p 21 -profile:v high"]), "libx264 -preset veryfast -crf 20"]
+WITHOUT_GPU = set()  # files that were to be encoded by the graphics card, but the processor had to do it
 VIDEO_FILES = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".mpg", ".mpeg", ".ts", ".mts"}
 
 
@@ -139,13 +149,20 @@ def save_image(im, folder, fmt):
 
 
 def encode(src, dst, args, inputs=None):
-    r = subprocess.run(
-        [*NICE, FFMPEG, "-v", "error", "-y", *(inputs or ["-i", src]), "-fps_mode", "passthrough", *args, dst],
-        stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
-        creationflags=NO_WINDOW | LOW_PRIORITY)
+    gpu = "gpu" in args
+    for codec in GPU if gpu else [""]:
+        # only the codec name is replaced, the remaining arguments are the same for every card
+        variant = [part for arg in args for part in (codec.split() if arg == "gpu" else [arg])]
+        r = subprocess.run(
+            [*NICE, FFMPEG, "-v", "error", "-y", *(inputs or ["-i", src]), "-fps_mode", "passthrough", *variant, dst],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
+            creationflags=NO_WINDOW | LOW_PRIORITY)
+        if not r.returncode:
+            break
     if r.returncode:
         dst.unlink(missing_ok=True)
         raise RuntimeError(tr("Conversion failed, the original stays: {}").format(src) + "\n" + r.stderr[-500:])
+    (WITHOUT_GPU.add if gpu and codec == GPU[-1] else WITHOUT_GPU.discard)(dst)
 
 
 AUDIO = {".mkv": ["-c:a", "flac", "-sample_fmt", "s16"], ".webm": ["-c:a", "libopus", "-b:a", "192k"],
@@ -302,6 +319,8 @@ def compress_file(src, folder, image_fmt, video_fmt):
             heic, bits = compress_image(src, dst, options)
             if bits > 8:
                 note = tr(", color {}→8 bits").format(bits)
+        if dst in WITHOUT_GPU:
+            note = tr(", without the graphics card")
         before, after = src.stat().st_size, dst.stat().st_size
     except BaseException:
         dst.unlink(missing_ok=True)
@@ -731,7 +750,8 @@ class App:
                 if isinstance(result, str):  # a file dropped in the corner
                     self.status["text"] = result
                 else:
-                    self.status["text"] = f"{result.name}: {result.stat().st_size / 1e6:.2f} MB"
+                    self.status["text"] = f"{result.name}: {result.stat().st_size / 1e6:.2f} MB" + (
+                        tr(", without the graphics card") if result in WITHOUT_GPU else "")
                 if not self.rec:  # keeps out of the recording
                     self.corner.message(self.status["text"])
             if self.pending:

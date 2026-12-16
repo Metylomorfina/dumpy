@@ -236,6 +236,26 @@ with tempfile.TemporaryDirectory() as d:
         assert max(abs(a - b) for a, b in zip(pixel, (0xE0, 0x40, 0x20))) <= 4, (fmt, pixel)
         assert "bt709" in app.file_info(dst), fmt
     assert "h264 (High)" in app.file_info(dst) and "yuv420p" in app.file_info(dst) and "320x240" in app.file_info(dst)
+    # cards that do not work: the processor takes over and the message says so
+    gpu = list(app.VIDEO)[6]
+    if app.MAC:  # every Mac has a hardware encoder, but it rejects very small pictures
+        subprocess.run([app.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:d=1:r=30", "-c:v",
+                        "libx264rgb", "-qp", "0", copy], check=True)
+        dst = app.convert_video(copy, gpu)
+        assert dst not in app.WITHOUT_GPU and "h264 (High)" in app.file_info(dst) and "bt709" in app.file_info(dst)
+    cards, app.GPU = app.GPU, ["h264_missing -cq 21", "libx264 -bad_option 1", app.GPU[-1]]
+    copy.write_bytes(raw.read_bytes())
+    dst = app.convert_video(copy, gpu)
+    assert dst in app.WITHOUT_GPU and "h264 (High)" in app.file_info(dst) and not copy.exists()
+    assert "without the graphics card" in app.compress_file(d / "gbrp.mkv", out, webp, gpu)
+    copy.write_bytes(b"damaged")
+    try:
+        app.convert_video(copy, gpu)
+    except RuntimeError:
+        assert copy.exists()
+    else:
+        raise AssertionError("damaged")
+    app.GPU = cards
     dropped = d / "dropped.mp4"  # sound that players cannot open in MP4 becomes AAC
     app.compress_video(d / "yuv420p.mkv", dropped, app.VIDEO[compatible][1])
     assert "Audio: aac" in app.file_info(dropped)

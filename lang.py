@@ -35,6 +35,7 @@ PL = {
     "H.264 fast (MKV)": "H.264 szybki (MKV)",
     "H.264 strong (MKV)": "H.264 mocny (MKV)",
     "H.264 compatible (MP4)": "H.264 zgodny (MP4)",
+    ", without the graphics card": ", bez karty graficznej",
     "H.264 max (MKV)": "H.264 maks. (MKV)",
     "none": "brak",
     "small": "mała",
