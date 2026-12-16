@@ -31,7 +31,7 @@ class MenuBar:
             return pystray.MenuItem(
                 text, lambda: on_click(key), default=key == "settings",  # default item = clicking the icon
                 enabled=lambda _: not (self.recording and key in
-                                       ("full", "region", "record_sound", "full_lossless", "region_lossless", "record_lossless")))
+                                       ("full", "region", "record_region", "record_sound")))
 
         self.icon = pystray.Icon("Dumpy", draw_icon(False), "Dumpy", pystray.Menu(
             *(pystray.Menu.SEPARATOR if i is None else entry(*i) for i in items)))

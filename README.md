@@ -34,7 +34,7 @@ The interface is available in English and Polish.
 - **Remove metadata:** drop a photo or a video on the lower right part to get a copy without location, camera and dates. The
   picture itself is not touched.
 - **Know the cost before you choose:** every format shows its expected size, quality loss and encoding time.
-- **Global shortcuts** that work in any program and can be changed. A separate set always captures without loss,
+- **Global shortcuts** that work in any program and can be changed. Add Alt (Option on a Mac) to capture without loss,
   whatever format you picked.
 - **One-click updates** from the icon's menu or from the settings.
 - **Start at login**, optional.
@@ -75,19 +75,21 @@ the "−" button, or run the command below in Terminal, then allow it again.
 |---|---|
 | Ctrl+Shift+3 | full-screen screenshot |
 | Ctrl+Shift+4 | area screenshot |
-| Ctrl+Shift+5 | start and stop recording |
+| Ctrl+Shift+5 | start and stop recording the screen |
+| Ctrl+Shift+6 | start and stop recording a selected area |
 | Ctrl+Shift+9 | start and stop recording sound only |
-| Ctrl+Shift+6 | full-screen screenshot, always lossless |
-| Ctrl+Shift+7 | area screenshot, always lossless |
-| Ctrl+Shift+8 | start and stop recording, always lossless |
 
-They are the same on both systems (Ctrl, not Cmd, on a Mac). To change one, open the settings from
+**Add Alt** (Option on a Mac) to save without loss, whatever format you chose: for example Ctrl+Alt+Shift+3. Sound alone is
+always lossless. If you change a shortcut, this works with F keys and with digits together with Shift, unless the shortcut
+already has Alt. With other keys Ctrl+Alt types characters such as ę on some Windows keyboards.
+
+The shortcuts are the same on both systems (Ctrl, not Cmd, on a Mac). To change one, open the settings from
 the icon's menu, go to the "Shortcuts" tab, click the shortcut and press a new one.
 
 <img src="docs/shortcuts.png" width="560" alt="Shortcuts tab">
 
 The large buttons in the settings follow the tab: in "Screenshots" they take a screenshot, in "Recordings" they record
-the screen or a selected area. An area can be recorded only from there, it has no shortcut.
+the screen or a selected area.
 
 ## Area screenshots
 

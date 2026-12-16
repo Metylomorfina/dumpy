@@ -53,15 +53,13 @@ PL = {
     "Area screenshot": "Zrzut obszaru",
     "Record screen": "Nagrywaj ekran",
     "Record sound only": "Nagrywaj sam dźwięk",
-    "Full-screen screenshot, lossless": "Zrzut całego ekranu bez strat",
-    "Area screenshot, lossless": "Zrzut obszaru bez strat",
-    "Record screen, lossless": "Nagrywaj ekran bez strat",
     "Stop recording": "Zatrzymaj nagrywanie",
     "Recording": "Nagrywanie",
     "Settings…": "Ustawienia…",
     "Quit Dumpy": "Zakończ Dumpy",
-    "Click a shortcut, then press a new one. Esc cancels.\n“Lossless” ignores the format chosen in the Recordings and Screenshots tabs.":
-        "Kliknij skrót, a potem wciśnij nowy. Esc anuluje.\n„Bez strat” działa niezależnie od formatu wybranego w zakładkach Nagrania i Zrzuty.",
+    "Click a shortcut, then press a new one. Esc cancels.\nAdd {} to a shortcut to save without loss, whatever format you chose.":
+        "Kliknij skrót, a potem wciśnij nowy. Esc anuluje.\nDodaj {} do skrótu, żeby zapisać bez strat niezależnie od wybranego formatu.",
+    ", {} for saving without loss will not work with it": ", {} do zapisu bez strat z nim nie zadziała",
     "Press a new shortcut…": "Wciśnij nowy skrót…",
     "Shortcuts used by another program: {}": "Skróty zajęte przez inny program: {}",
     "{}: add {}": "{}: dodaj {}",

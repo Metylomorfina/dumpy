@@ -13,9 +13,8 @@ from lang import tr
 MAC = sys.platform == "darwin"
 # like the system's ⌘⇧3/4/5 on a Mac, but with Ctrl
 DEFAULT_HOTKEYS = {"full": "Ctrl+Shift+3", "region": "Ctrl+Shift+4", "record": "Ctrl+Shift+5",
-                   "record_sound": "Ctrl+Shift+9",
-                   "full_lossless": "Ctrl+Shift+6", "region_lossless": "Ctrl+Shift+7",
-                   "record_lossless": "Ctrl+Shift+8"}
+                   "record_region": "Ctrl+Shift+6", "record_sound": "Ctrl+Shift+9"}
+ALT = "Option" if MAC else "Alt"
 
 # MODIFIERS: name -> (bit in Tk's event.state, bit in the system API); KEYS: name -> system key code
 if MAC:
@@ -36,6 +35,21 @@ def valid_combo(combo):
     *modifiers, key = combo.split("+")
     return (key in KEYS and len(set(modifiers)) == len(modifiers) and set(modifiers) <= set(MODIFIERS)
             and (len(key) > 1 or bool(set(modifiers) - {"Shift"})))
+
+
+def with_lossless(combos):
+    """Adds the actions without loss: the same shortcuts with ALT. Sound is always lossless, so it has none.
+
+    Only F keys, and digits with Shift, because Ctrl+Alt with other keys types characters such as ę on Windows.
+    """
+    found = dict(combos)
+    for action, combo in combos.items():
+        *modifiers, key = combo.split("+")
+        more = "+".join([m for m in MODIFIERS if m in (*modifiers, ALT)] + [key])
+        if (action != "record_sound" and ALT not in modifiers and more not in combos.values()
+                and (len(key) > 1 or key.isdigit() and "Shift" in modifiers)):
+            found[action + "_lossless"] = more
+    return found
 
 
 def combo_from_event(event):

@@ -69,10 +69,19 @@ with tempfile.TemporaryDirectory() as d:
     assert loaded["microphone"] is True and loaded["system_audio"] == app.audio.SYSTEM_AUDIO
     assert loaded["language"] in app.lang.LANGUAGES
     # new actions with old settings: the user's shortcuts stay and nothing repeats
-    old = {"full": "Ctrl+Shift+6", "region": "Ctrl+Shift+4", "record": "Ctrl+Shift+5"}
+    old = {"full": "Ctrl+Shift+6", "region": "Ctrl+Shift+4", "record": "Ctrl+Shift+5",
+           "full_lossless": "Ctrl+Shift+3"}  # removed in 1.10
     app.CONFIG.write_text(app.json.dumps({"hotkeys": old}), "utf-8")
     merged = app.load_config()["hotkeys"]
-    assert merged | old == merged and len(set(merged.values())) == 7, merged
+    del old["full_lossless"]
+    assert merged | old == merged and len(set(merged.values())) == len(merged) == 5, merged
+    alt = app.system.ALT
+    combos = {"full": "Ctrl+Shift+3", "region": "Ctrl+Shift+E", "record": f"Ctrl+{alt}+F5", "record_region": "Shift+F6",
+              "record_sound": "Ctrl+Shift+9"}
+    more = {k: set(c.split("+")) for k, c in app.system.with_lossless(combos).items() if k not in combos}
+    assert more == {"full_lossless": {"Ctrl", "Shift", alt, "3"}, "record_region_lossless": {"Shift", alt, "F6"}}, more
+    taken = combos | {"region": app.system.with_lossless(combos)["full_lossless"]}  # the user's own shortcut wins
+    assert "full_lossless" not in app.system.with_lossless(taken)
     assert app.lossless(app.IMAGE, list(app.IMAGE)[1]) == list(app.IMAGE)[0]
     assert app.lossless(app.VIDEO, list(app.VIDEO)[2]) == list(app.VIDEO)[2]
     for saved, expected in (("Alt+Ctrl+Q" if not app.MAC else "Cmd+Ctrl+Q", None), ("Shift+Q", "Ctrl+Shift+3"),

@@ -414,7 +414,9 @@ class App:
             "record": self.toggle_recording, "record_sound": lambda: self.toggle_recording(sound_only=True),
             "full_lossless": lambda: self.shoot(self.grab_full, True),
             "region_lossless": lambda: self.shoot(self.grab_region, True),
-            "record_lossless": lambda: self.toggle_recording(True), "settings": self.show_window,
+            "record_lossless": lambda: self.toggle_recording(True),
+            "record_region": self.record_region, "record_region_lossless": lambda: self.record_region(True),
+            "settings": self.show_window,
             "update": self.update_clicked, "microphone_denied": self.microphone_denied, "quit": self.close}
 
         root.title("Dumpy")
@@ -432,10 +434,11 @@ class App:
             # opening the app again from Finder shows the settings
             root.createcommand("tk::mac::ReopenApplication", self.show_window)
         self.hotkeys = system.Hotkeys(self.clicks.put)
-        taken = self.hotkeys.set(self.cfg["hotkeys"])
+        combos = system.with_lossless(self.cfg["hotkeys"])
+        taken = self.hotkeys.set(combos)
         if taken:
             self.status["text"] = tr("Shortcuts used by another program: {}").format(", ".join(
-                self.cfg["hotkeys"][k] for k in taken))
+                combos[k] for k in taken))
         self.drops = queue.Queue()  # drops arrive outside the Tk loop, tick handles them
         self.corner = Corner(root, lambda *drop: self.drops.put(drop), self.cfg["monitor"])
         self.refresh_monitors()
@@ -660,21 +663,19 @@ class App:
             self.update_button.state(["disabled"])
 
     HOTKEY_ACTIONS = {"full": "Full-screen screenshot", "region": "Area screenshot", "record": "Record screen",
-                      "record_sound": "Record sound only",
-                      "full_lossless": "Full-screen screenshot, lossless", "region_lossless": "Area screenshot, lossless",
-                      "record_lossless": "Record screen, lossless"}
+                      "record_region": "Record area", "record_sound": "Record sound only"}
 
     def hotkeys_tab(self, f):
         self.capturing = None
         self.hotkey_buttons = {}
         for row, (key, title) in enumerate(self.HOTKEY_ACTIONS.items()):
-            gap = (ui.px(12 if key == "full_lossless" else 2), ui.px(2))  # space before the "lossless" group
-            ui.label(f, tr(title)).grid(row=row, column=0, sticky="w", padx=(0, ui.px(24)), pady=gap)
+            ui.label(f, tr(title)).grid(row=row, column=0, sticky="w", padx=(0, ui.px(24)), pady=ui.px(2))
             b = ui.Button(f, self.cfg["hotkeys"][key], lambda k=key: self.start_capture(k), width=180)
-            b.grid(row=row, column=1, pady=gap, sticky="e")
+            b.grid(row=row, column=1, pady=ui.px(2), sticky="e")
             self.hotkey_buttons[key] = b
         ui.label(f, tr("Click a shortcut, then press a new one. Esc cancels.\n"
-                       "“Lossless” ignores the format chosen in the Recordings and Screenshots tabs."), ui.MUTED).grid(
+                       "Add {} to a shortcut to save without loss, whatever format you chose.").format(system.ALT),
+                 ui.MUTED).grid(
             row=len(self.HOTKEY_ACTIONS), column=0, columnspan=2, sticky="w", pady=(ui.px(12), 0))
 
     def start_capture(self, key):
@@ -706,13 +707,16 @@ class App:
         if len(set(new.values())) < len(new):
             self.status["text"] = tr("{} is already used in Dumpy").format(combo)
             new = old
-        if key in self.hotkeys.set(new) and combo:
+        failed = self.hotkeys.set(system.with_lossless(new))
+        if key in failed and combo:
             self.status["text"] = tr("{} is used by another program").format(combo)
             new = old
-            self.hotkeys.set(old)
+            self.hotkeys.set(system.with_lossless(old))
         if new != old:
             self.set_config("hotkeys", new)
             self.status["text"] = f"{tr(self.HOTKEY_ACTIONS[key])}: {combo}"
+            if key != "record_sound" and (key + "_lossless" in failed or key + "_lossless" not in system.with_lossless(new)):
+                self.status["text"] += tr(", {} for saving without loss will not work with it").format(system.ALT)
         self.hotkey_buttons[key].text = new[key]
         self.menubar.set_hotkeys(new)
 
@@ -939,15 +943,19 @@ class App:
         return im
 
     # --- recording ---
-    def record_region(self):
-        if self.rec or self.shooting:
+    def record_region(self, force_lossless=False):
+        if self.rec:
+            self.stop_recording()
+            return
+        if self.shooting:
             return
         self.shooting = True
+        visible = self.root.state() == "normal"
         self.hide_window()
         self.corner.hide()
-        self.root.after(300, self.record_region_hidden)  # time for the window to disappear
+        self.root.after(300, self.record_region_hidden, force_lossless, visible)  # time for the window to disappear
 
-    def record_region_hidden(self):
+    def record_region_hidden(self, force_lossless, visible):
         area = None
         try:
             area = self.select_region(record=True)
@@ -956,8 +964,8 @@ class App:
         finally:
             self.shooting = False
         if area:
-            self.toggle_recording(area=area)
-        else:
+            self.toggle_recording(force_lossless, area=area)
+        elif visible:
             self.root.deiconify()
 
     def toggle_recording(self, force_lossless=False, sound_only=False, area=None):
