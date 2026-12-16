@@ -47,6 +47,8 @@ IMAGE = {
     "AVIF 95: approx. −80 to −90%, loss not visible": (".avif", {"quality": 95, "subsampling": "4:4:4"}),
     "AVIF 80: approx. −90 to −99%, loss small": (".avif", {"quality": 80, "subsampling": "4:4:4"}),
 }
+# without these, players guess the conversion from RGB wrong and colors shift
+COLORS = " -colorspace bt709 -color_primaries bt709 -color_trc bt709"
 VIDEO = {
     "H.264 fast (MKV): approx. −75%, lossless, time 1–2×": (
         ".mkv", "-c:v libx264rgb -preset veryfast -qp 0"),
@@ -58,7 +60,11 @@ VIDEO = {
         ".webm", "-c:v libvpx-vp9 -lossless 1 -pix_fmt gbrp -row-mt 1 -tile-columns 3 "
                  "-deadline realtime -cpu-used 5"),
     "AV1 (MP4): approx. −98%, loss small, time 6–9×": (
-        ".mp4", "-c:v libaom-av1 -pix_fmt yuv420p -crf 24 -b:v 0 -cpu-used 6 -row-mt 1 -tiles 4x2"),
+        ".mp4", "-c:v libaom-av1 -pix_fmt yuv420p -crf 24 -b:v 0 -cpu-used 6 -row-mt 1 -tiles 4x2" + COLORS),
+    # plays everywhere; yuv420p needs an even width and height
+    "H.264 compatible (MP4): approx. −97%, loss small, time 1×": (
+        ".mp4", "-vf crop=trunc(iw/2)*2:trunc(ih/2)*2 -c:v libx264 -pix_fmt yuv420p -preset veryfast -crf 20 "
+                "-movflags +faststart" + COLORS),
 }
 VIDEO_FILES = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".mpg", ".mpeg", ".ts", ".mts"}
 
@@ -177,7 +183,9 @@ def convert_video(raw, fmt, tracks=()):
         # with apad the video is always the shortest stream, so sound never cuts it
         inputs, mix = mix_audio(tracks, first_frame_time(raw), 1, ",apad")
         sound = [*mix, "-map", "0:v", "-shortest", *AUDIO[ext]]
-    encode(raw, dst, ["-vf", "setpts=PTS-STARTPTS", *args.split(), *sound], ["-i", raw, *inputs])
+    filters = "-vf setpts=PTS-STARTPTS"
+    args = args.replace("-vf ", filters + ",") if "-vf " in args else f"{filters} {args}"
+    encode(raw, dst, [*args.split(), *sound], ["-i", raw, *inputs])
     raw.unlink()
     for track in tracks:
         track.path.unlink()
@@ -194,14 +202,24 @@ def convert_audio(raw, tracks):
     return dst
 
 
+SAVING = set()  # name prefixes of recordings that are not finished yet
+
+
+def check_dropped(src):
+    # the raw recording has no sound in it, and a file still being written would give a cut-off result
+    if src.name.startswith(tuple(SAVING)):
+        raise RuntimeError(tr("{}: this recording is still being saved, try again in a moment").format(src.name))
+    if not src.is_file():
+        raise RuntimeError(tr("This is not a file: {}").format(src))
+
+
 # files that can hold the sound as it is; other codecs go to .mka, and uncompressed sound is packed into FLAC
 SOUND_FILES = {"aac": ".m4a", "alac": ".m4a", "mp3": ".mp3", "opus": ".opus", "vorbis": ".ogg", "flac": ".flac"}
 
 
 def extract_sound(src, folder):
     """Saves the first sound track of a dropped file without encoding it again. Returns a summary."""
-    if not src.is_file():
-        raise RuntimeError(tr("This is not a file: {}").format(src))
+    check_dropped(src)
     codec = re.search(r"Stream #0:\d+.*?: Audio: (\w+)", file_info(src))
     if not codec:
         raise RuntimeError(tr("{}: there is no sound in this file").format(src.name))
@@ -218,8 +236,7 @@ def file_info(src):
 
 def compress_file(src, folder, image_fmt, video_fmt):
     """Compresses a dropped file into the folder and never touches the original. Returns a summary."""
-    if not src.is_file():
-        raise RuntimeError(tr("This is not a file: {}").format(src))
+    check_dropped(src)
     is_video = src.suffix.lower() in VIDEO_FILES
     ext, options = VIDEO[video_fmt] if is_video else IMAGE[image_fmt]
     dst = reserve_path(folder, src.stem, ext)
@@ -268,10 +285,13 @@ def compress_image(src, dst, options):
 
 
 def compress_video(src, dst, args):
-    if not re.search(r"Video: [^\n]*?, (gbr|rgb|bgr|argb|abgr|pal8)", file_info(src)):
-        # ordinary videos are YUV, converting to RGB would change the pixels
-        args = args.replace("libx264rgb", "libx264").replace("-pix_fmt gbrp ", "")
+    info = file_info(src)
+    if not re.search(r"Video: [^\n]*?, (gbr|rgb|bgr|argb|abgr|pal8)", info):
+        # ordinary videos are YUV, converting to RGB would change the pixels; they also keep their own color space
+        args = args.replace("libx264rgb", "libx264").replace("-pix_fmt gbrp ", "").replace(COLORS, "")
     audio = ["-c:a", "libopus", "-b:a", "192k"] if dst.suffix == ".webm" else ["-c:a", "copy"]
+    if dst.suffix == ".mp4" and any(codec != "aac" for codec in re.findall(r": Audio: (\w+)", info)):
+        audio = AUDIO[".mp4"]  # many players cannot open FLAC or Opus in MP4
     # -fs: once the result reaches the original's size there is no point in encoding further (compress_file rejects it)
     encode(src, dst, ["-map", "0:V:0", "-map", "0:a?", *args.split(), *audio,
                       "-fs", str(src.stat().st_size)])
@@ -721,6 +741,7 @@ class App:
         except OSError as e:
             self.error(tr("Could not start recording: {}").format(e))
             return
+        SAVING.add(raw.name.removesuffix("raw.mkv"))
         self.rec_lossless = force_lossless
         self.rec_button["text"] = tr("Stop")
         self.status["text"] = tr("Recording…")
@@ -737,7 +758,13 @@ class App:
             b.state(["!disabled"])
         self.menubar.set_recording(False)
         fmt = lossless(VIDEO, self.cfg["video"]) if self.rec_lossless else self.cfg["video"]
-        self.submit(finish_recording, *rec, fmt)
+        self.submit(self.save_recording, rec, fmt)
+
+    def save_recording(self, rec, fmt):
+        try:
+            return finish_recording(*rec, fmt)
+        finally:
+            SAVING.discard(rec[1].name.removesuffix("raw.mkv"))
 
     def close(self):
         if self.rec:

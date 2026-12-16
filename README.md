@@ -110,12 +110,13 @@ The numbers come from a few samples captured on a 4096×2560 screen. Your result
 | H.264 max, MKV | about −90% | none | 4–7× |
 | VP9, WebM | about −60% | none | 1–2× |
 | AV1, MP4 | about −98% | small | 6–9× |
+| H.264 compatible, MP4 | about −97% | small | 1× |
 
 Sound is stored as lossless FLAC in MKV, Opus 192 kb/s in WebM and AAC 256 kb/s in MP4. WebM does not allow a lossless
 audio format, so with VP9 only the picture is lossless.
 
 **Which one should I pick?** Keep the defaults if you want every pixel intact. Choose AVIF 95 or AV1 if size matters
-more, for example for files you send to others.
+more. Choose H.264 compatible for recordings you send to others: it opens in practically any player, phone and browser.
 
 **Why is there no lossless AVIF or AV1?** In our measurements they came out larger than lossless WebP and H.264.
 
@@ -153,9 +154,9 @@ chosen in the settings.
 - If the result would be larger, it is thrown away. HEIC is the exception, because people often convert it just to be
   able to open it.
 - Photo metadata and color profiles are carried over, and so is a video's sound. It is copied as is, or encoded to Opus
-  for WebM.
-- Ordinary JPG and MP4 files are already compressed with loss, so lossless formats rarely make them smaller. Choose AVIF
-  or AV1 for those.
+  for WebM and to AAC for MP4 (unless it is AAC already).
+- Ordinary JPG and MP4 files are already compressed with loss, so lossless formats rarely make them smaller. Choose AVIF,
+  AV1 or H.264 compatible for those.
 
 ## Updates
 
@@ -185,7 +186,9 @@ Version 1.0 has no updater, so 1.1 has to be downloaded by hand.
 - macOS records only the main screen; Windows records all screens together.
 - An area is selected on the screen with the mouse on macOS, and across all screens on Windows.
 - The raw recording stays on disk until the conversion ends. Full-screen 4K animation can take 5–6 GB per minute.
-- Lossless MKV files need a player such as VLC or mpv. QuickTime will most likely not open them.
+- A recording can be dropped in the corner only after it is saved; until then Dumpy asks you to try again in a moment.
+- Lossless MKV files need a player such as VLC or mpv. QuickTime will most likely not open them. Choose H.264
+  compatible if that matters more than a perfect picture.
 - 16-bit, CMYK and multi-page images are skipped, because converting them would lose data. 10-bit HEIC photos are reduced
   to 8 bits, and Dumpy tells you when that happens.
 

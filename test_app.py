@@ -55,9 +55,9 @@ with tempfile.TemporaryDirectory() as d:
                                   "H.264 maks. (MKV): ok. −90%, bez strat, czas 4–7×",
                                   "VP9 (WebM): ok. −60%, bez strat, czas 1–2×",
                                   "AV1 (MP4): ok. −98%, strata mała, czas 6–9×"))):
-        assert [app.english_option(name) for name in names] == list(options)
+        assert [app.english_option(name) for name in names] == list(options)[:len(names)]
         app.CONFIG.write_text(app.json.dumps({key: names[-1]}), "utf-8")
-        assert app.load_config()[key] == list(options)[-1]
+        assert app.load_config()[key] == list(options)[len(names) - 1]
     assert loaded["microphone"] is True and loaded["system_audio"] == app.audio.SYSTEM_AUDIO
     assert loaded["language"] in app.lang.LANGUAGES
     # new actions with old settings: the user's shortcuts stay and nothing repeats
@@ -147,6 +147,17 @@ with tempfile.TemporaryDirectory() as d:
         else:
             raise AssertionError(bad)
 
+    app.SAVING.add("sound aac.")  # a recording that is still being saved
+    for drop in (lambda: app.extract_sound(d / "sound aac.mp4", out),
+                 lambda: app.compress_file(d / "sound aac.mp4", out, next(iter(app.IMAGE)), next(iter(app.VIDEO)))):
+        try:
+            drop()
+        except RuntimeError as e:
+            assert "still being saved" in str(e) and sorted(out.iterdir()) == before
+        else:
+            raise AssertionError("a file still being written was accepted")
+    app.SAVING.clear()
+
     for ext in (".mp4", ".mov"):  # already compressed with loss: a lossless result would be larger
         src = d / ("film" + ext)
         subprocess.run([app.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x480:d=4",
@@ -156,6 +167,24 @@ with tempfile.TemporaryDirectory() as d:
             assert "keeping the original" in app.compress_file(src, out, webp, fmt)
         assert src.exists()
     assert "→" in app.compress_file(d / "yuv420p.mkv", out, webp, list(app.VIDEO)[4])
+
+    # the compatible format: plays everywhere, also from an odd size, and keeps colors
+    compatible = list(app.VIDEO)[5]
+    raw = d / "odd.raw.mkv"
+    subprocess.run([app.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "color=0xE04020:s=321x241:d=1:r=30,format=gbrp",
+                    "-f", "lavfi", "-i", "sine=d=1:r=48000", "-c:v", "libx264rgb", "-qp", "0", "-c:a", "flac", raw], check=True)
+    for fmt in list(app.VIDEO)[4:]:
+        copy = d / "copy.raw.mkv"
+        copy.write_bytes(raw.read_bytes())
+        dst = app.convert_video(copy, fmt)
+        pixel = subprocess.check_output([app.FFMPEG, "-v", "error", "-i", dst, "-vf", "format=gbrp,format=rgb24", "-frames:v",
+                                         "1", "-f", "rawvideo", "-"])[:3]
+        assert max(abs(a - b) for a, b in zip(pixel, (0xE0, 0x40, 0x20))) <= 4, (fmt, pixel)
+        assert "bt709" in app.file_info(dst), fmt
+    assert "h264 (High)" in app.file_info(dst) and "yuv420p" in app.file_info(dst) and "320x240" in app.file_info(dst)
+    dropped = d / "dropped.mp4"  # sound that players cannot open in MP4 becomes AAC
+    app.compress_video(d / "yuv420p.mkv", dropped, app.VIDEO[compatible][1])
+    assert "Audio: aac" in app.file_info(dropped)
 
     if app.MAC:
         app.system.AGENT = d / "agents" / "x.plist"

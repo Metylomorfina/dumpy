@@ -31,6 +31,7 @@ PL = {
     # formats
     "H.264 fast (MKV)": "H.264 szybki (MKV)",
     "H.264 strong (MKV)": "H.264 mocny (MKV)",
+    "H.264 compatible (MP4)": "H.264 zgodny (MP4)",
     "H.264 max (MKV)": "H.264 maks. (MKV)",
     "none": "brak",
     "small": "mała",
@@ -89,6 +90,8 @@ PL = {
     # errors
     "Conversion failed, the original stays: {}": "Konwersja nie powiodła się, oryginał zostaje: {}",
     "{}: there is no sound in this file": "{}: w tym pliku nie ma dźwięku",
+    "{}: this recording is still being saved, try again in a moment":
+        "{}: to nagranie jeszcze się zapisuje, spróbuj za chwilę",
     "Turn on computer sound or the microphone in the settings first.":
         "Najpierw włącz w ustawieniach dźwięk z komputera lub mikrofon.",
     "No sound was recorded.": "Nic się nie nagrało.",
