@@ -207,18 +207,27 @@ else:
             kernel32.GlobalFree(memory)
             raise OSError(tr("the clipboard rejected the image"))
 
-    def screens():
-        """Monitor rectangles (x0, y0, x1, y1) in pixels."""
+    class MonitorInfo(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("rect", wintypes.RECT), ("work", wintypes.RECT),
+                    ("flags", wintypes.DWORD), ("device", wintypes.WCHAR * 32)]
+
+    def monitors():
+        """(name, (x0, y0, x1, y1) in pixels) of every monitor, the main one first."""
+        user32 = ctypes.WinDLL("user32")
+        user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(MonitorInfo)]
         found = []
 
         @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HANDLE, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
-        def add(_, __, rect, ___):
-            r = rect.contents
-            found.append((r.left, r.top, r.right, r.bottom))
+        def add(monitor, *_):
+            info = MonitorInfo(size=ctypes.sizeof(MonitorInfo))
+            if user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+                r = info.rect
+                name = info.device.replace("\\\\.\\DISPLAY", "Monitor ")
+                found.append((not info.flags & 1, name, (r.left, r.top, r.right, r.bottom)))  # 1: the main one
             return True
 
-        ctypes.windll.user32.EnumDisplayMonitors(None, None, add, 0)
-        return found
+        user32.EnumDisplayMonitors(None, None, add, 0)
+        return [monitor for _, *monitor in sorted(found)]
 
     def single_instance(on_second_start):
         """False if Dumpy is already running; that copy then gets on_second_start."""

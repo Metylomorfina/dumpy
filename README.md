@@ -25,6 +25,7 @@ The interface is available in English and Polish.
 - **Sound in recordings:** what the computer plays, your microphone, or both mixed together. No virtual audio driver needed.
 - **Sound-only recording** of the same sources, saved as lossless FLAC.
 - **Drop-to-compress corner:** drag images or videos into the bottom-left corner of the screen and drop them there.
+  With more than one monitor, you choose in the settings which one has the corner.
   Dumpy writes a smaller copy and keeps the original. HEIC photos from an iPhone work too.
 - **Extract sound from a video:** drop it on the upper left part of the same panel.
 - **Trim a video:** drop it on the upper right part, drag the two handles and save a copy without the beginning or the end.
@@ -150,7 +151,8 @@ the raw sound takes about 1.4 GB per hour for each source.
 it takes a moment. The file type depends on what is inside: usually M4A, MP3, Opus or FLAC, and MKA for rarer formats.
 Uncompressed sound is packed into FLAC.
 
-**The corner panel.** It appears when you drag a file into the bottom-left corner of the screen:
+**The corner panel.** It appears when you drag a file into the bottom-left corner of the main screen, or of another
+monitor chosen in the settings. If that monitor is disconnected, the corner moves back to the main one.
 
 <img src="docs/corner.png" width="400" alt="Panel with four zones: extract sound, trim, compress, remove metadata">
 
@@ -236,6 +238,7 @@ the Python 3.14 installer from python.org.
 Tests:
 
     .venv/bin/python test_app.py
+    .venv/bin/python test_corner.py
     .venv/bin/python test_audio.py
     .venv/bin/python test_editor.py
     .venv/bin/python test_lang.py

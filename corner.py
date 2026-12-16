@@ -1,4 +1,4 @@
-"""Panel in the bottom-left corner of the main screen where files can be dropped."""
+"""Panel in the bottom-left corner of the chosen monitor where files can be dropped."""
 import sys
 import time
 
@@ -17,7 +17,7 @@ if sys.platform == "darwin":
     import Quartz  # noqa: F401, teaches PyObjC the CGColor type
     from AppKit import (
         NSURL, NSBox, NSColor, NSDragOperationCopy, NSDragOperationNone, NSEvent, NSFont, NSMakeRect, NSPanel,
-        NSPasteboardTypeFileURL, NSProcessInfo, NSStatusWindowLevel, NSTextAlignmentCenter, NSTextField,
+        NSPasteboardTypeFileURL, NSProcessInfo, NSScreen, NSStatusWindowLevel, NSTextAlignmentCenter, NSTextField,
         NSVisualEffectView)
 
     class DropView(objc.lookUpClass("NSView")):
@@ -95,8 +95,13 @@ if sys.platform == "darwin":
             p = NSEvent.mouseLocation()  # (0, 0) is the bottom-left corner of the main screen
             return p.x, p.y, bool(NSEvent.pressedMouseButtons() & 1)
 
-        def show(self, text):
+        def monitors(self):
+            """(name, left edge, bottom edge, width, height) in the coordinates of mouse(), the main one first."""
+            return [(s.localizedName(), *map(int, (*s.frame().origin, *s.frame().size))) for s in NSScreen.screens()]
+
+        def show(self, text, x, bottom):
             """text: a message, or None for the drop zones."""
+            self.window.setFrameOrigin_((x, bottom))
             self.label.setStringValue_(text or "")
             for view in (*self.lines, *self.zones):
                 view.setHidden_(text is not None)
@@ -112,6 +117,8 @@ else:
     import tkinter as tk
 
     from tkinterdnd2 import COPY, DND_FILES, TkinterDnD
+
+    import system
 
     class Panel:
         def __init__(self, root, on_drop):
@@ -148,7 +155,12 @@ else:
             pressed = ctypes.windll.user32.GetAsyncKeyState(1) & 0x8000
             return x, self.root.winfo_screenheight() - 1 - y, bool(pressed)
 
-        def show(self, text):
+        def monitors(self):
+            """(name, left edge, bottom edge, width, height) in the coordinates of mouse(), the main one first."""
+            return [(name, x0, self.root.winfo_screenheight() - y1, x1 - x0, y1 - y0)
+                    for name, (x0, y0, x1, y1) in system.monitors()]
+
+        def show(self, text, left, bottom):
             """text: a message, or None for the drop zones."""
             if text is None:
                 self.label.place_forget()
@@ -159,7 +171,7 @@ else:
                 self.label["text"] = text
                 self.label.place(x=0, y=0, relwidth=1, relheight=1)
                 self.label.lift()
-            self.window.geometry(f"{WIDTH}x{HEIGHT}+0+{self.root.winfo_screenheight() - HEIGHT}")
+            self.window.geometry(f"{WIDTH}x{HEIGHT}+{left}+{self.root.winfo_screenheight() - bottom - HEIGHT}")
             self.window.deiconify()
 
         def hide(self):
@@ -167,12 +179,22 @@ else:
 
 
 class Corner:
-    def __init__(self, root, on_drop):
+    def __init__(self, root, on_drop, monitor):
         self.panel = Panel(root, on_drop)
+        self.monitor = monitor  # name
         self.hide_at = None  # None = hidden
 
+    def place(self):
+        """(left edge, bottom edge, width of the area that shows the panel) on the chosen monitor, or on the main one
+        if that is disconnected."""
+        monitors = self.panel.monitors() or [("", 0, 0, 0, 0)]  # none for a moment while displays are switched
+        _, left, bottom, *_ = next((m for m in monitors if m[0] == self.monitor), monitors[0])
+        # the pointer does not stop at an edge shared with another monitor, so the corner is harder to hit
+        shared = any(x <= left - 1 < x + width and y <= bottom < y + height for _, x, y, width, height in monitors)
+        return left, bottom, 60 if shared else 10
+
     def message(self, text):
-        self.panel.show(text)
+        self.panel.show(text, *self.place()[:2])
         self.hide_at = time.monotonic() + 4
 
     def hide(self):
@@ -183,9 +205,12 @@ class Corner:
         """Shows the panel when something is dragged into the corner; hides it after leaving or releasing."""
         x, y, pressed = self.panel.mouse()
         now = time.monotonic()
-        if pressed and 0 <= x < 10 and 0 <= y < 10:
+        if pressed:
+            left, bottom, reach = self.place()
+            x, y = x - left, y - bottom
+        if pressed and 0 <= x < reach and 0 <= y < 10:
             if self.hide_at is None:
-                self.panel.show(None)
+                self.panel.show(None, left, bottom)
             self.hide_at = now + 0.6  # extra time for the drop to reach the window
         elif self.hide_at is not None:
             if pressed and 0 <= x < WIDTH and 0 <= y < HEIGHT:

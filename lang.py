@@ -26,6 +26,9 @@ PL = {
     "Change…": "Zmień…",
     "Start at login": "Uruchamiaj po zalogowaniu",
     "Check for updates": "Sprawdź aktualizacje",
+    "Drop corner on": "Róg do przeciągania na",
+    "main": "główny",
+    "Drop files in this corner.": "Upuszczaj pliki w tym rogu.",
     "You can also drag files into the bottom-left corner of the screen.":
         "Pliki możesz też przeciągnąć w lewy dolny róg ekranu.",
     # formats

@@ -85,10 +85,11 @@ def load_config():
     cfg = {"image": next(iter(IMAGE)), "video": next(iter(VIDEO)),
            "folder": str(Path.home() / "Pictures" / "Dumpy"),
            "hotkeys": dict(system.DEFAULT_HOTKEYS),
-           "system_audio": audio.SYSTEM_AUDIO, "microphone": False, "language": lang.system_language()}
+           "system_audio": audio.SYSTEM_AUDIO, "microphone": False, "language": lang.system_language(),
+           "monitor": ""}  # the corner's monitor, empty = main
     try:
         saved = json.loads(CONFIG.read_text("utf-8"))
-        for key, valid in (("image", IMAGE), ("video", VIDEO), ("folder", None)):
+        for key, valid in (("image", IMAGE), ("video", VIDEO), ("folder", None), ("monitor", None)):
             value = saved.get(key)
             if valid and isinstance(value, str):
                 value = english_option(value)
@@ -403,7 +404,8 @@ class App:
             self.status["text"] = tr("Shortcuts used by another program: {}").format(", ".join(
                 self.cfg["hotkeys"][k] for k in taken))
         self.drops = queue.Queue()  # drops arrive outside the Tk loop, tick handles them
-        self.corner = Corner(root, lambda *drop: self.drops.put(drop))
+        self.corner = Corner(root, lambda *drop: self.drops.put(drop), self.cfg["monitor"])
+        self.refresh_monitors()
         self.tick()
         if getattr(sys, "frozen", False):
             self.check_daily()
@@ -459,14 +461,21 @@ class App:
         language.grid(row=22, column=3, sticky="e", pady=(8, 0))
         self.buttons.append(language)  # the menu and the button show "Stop" while recording, so no rebuilding then
         language.bind("<<ComboboxSelected>>", lambda e: self.set_language(list(lang.LANGUAGES)[language.current()]))
+        self.monitor_row = ttk.Frame(f)
+        self.monitor_row.grid(row=23, column=0, columnspan=4, sticky="ew", pady=(8, 0))
+        self.monitor_row.columnconfigure(0, weight=1)
+        ttk.Label(self.monitor_row, text=tr("Drop corner on")).grid(row=0, column=0, sticky="w")
+        self.monitor = ttk.Combobox(self.monitor_row, state="readonly", width=34, postcommand=self.refresh_monitors)
+        self.monitor.grid(row=0, column=1, sticky="e")
+        self.monitor.bind("<<ComboboxSelected>>", lambda e: self.set_monitor(self.monitors[self.monitor.current()]))
         if not getattr(sys, "frozen", False):  # when run from source there is nothing to put into autostart
             box.state(["disabled"])
         update_title = tr("Update to {}").format(self.release["version"]) if self.release \
             else tr("Check for updates")
         self.update_button = ttk.Button(f, text=update_title, command=self.update_clicked)
-        self.update_button.grid(row=23, column=3, sticky="e", pady=(12, 0))
+        self.update_button.grid(row=24, column=3, sticky="e", pady=(12, 0))
         ttk.Label(f, text=f"Dumpy {update.VERSION}", foreground=MUTED).grid(
-            row=23, column=0, columnspan=3, sticky="w", pady=(12, 0))
+            row=24, column=0, columnspan=3, sticky="w", pady=(12, 0))
         if not getattr(sys, "frozen", False):  # when run from source, git does the updating
             self.update_button.state(["disabled"])
         self.status = ttk.Label(root, foreground=MUTED, wraplength=480,
@@ -487,6 +496,24 @@ class App:
         for child in self.content:
             child.destroy()
         self.build()
+        self.refresh_monitors()
+
+    def refresh_monitors(self):
+        """The choice of a monitor, shown only when there is more than one."""
+        found = self.corner.panel.monitors()
+        self.monitors = [name for name, *_ in found]
+        if len(found) < 2:
+            self.monitor_row.grid_remove()
+            return
+        self.monitor["values"] = [f"{name}, {width}×{height}" + (f" ({tr('main')})" if i == 0 else "")
+                                  for i, (name, _, _, width, height) in enumerate(found)]
+        self.monitor.current(self.monitors.index(self.corner.monitor) if self.corner.monitor in self.monitors else 0)
+        self.monitor_row.grid()
+
+    def set_monitor(self, name):
+        self.corner.monitor = name
+        self.set_config("monitor", name)
+        self.corner.message(tr("Drop files in this corner."))  # shows which monitor it is
 
     def toggle_sound(self, key):
         self.set_config(key, self.sound[key].get())
@@ -581,6 +608,7 @@ class App:
         self.menubar.set_hotkeys(new)
 
     def show_window(self):
+        self.refresh_monitors()
         self.root.deiconify()
         self.root.lift()
         if MAC:
@@ -779,7 +807,7 @@ class App:
             else:
                 import ctypes
                 x, y, *size = (ctypes.windll.user32.GetSystemMetrics(i) for i in (76, 77, 78, 79))
-                screens = [(a - x, b - y, c - x, e - y) for a, b, c, e in system.screens()]
+                screens = [(a - x, b - y, c - x, e - y) for _, (a, b, c, e) in system.monitors()]
                 result = editor.edit(self.root, ImageGrab.grab(all_screens=True), (x, y), size, screens)
         if not result:
             return None
