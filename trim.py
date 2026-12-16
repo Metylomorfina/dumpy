@@ -3,14 +3,14 @@ import subprocess
 import tempfile
 import tkinter as tk
 from pathlib import Path
-from tkinter import ttk
 
 from PIL import Image, ImageTk
 
+import ui
 from lang import tr
 
 SHORTEST = .1  # seconds
-TRACK, CHOSEN, HANDLE = "#404040", "#b8b8b8", "#ffffff"
+TRACK, CHOSEN, HANDLE = ui.CONTROL, ui.MUTED, ui.ACCENT
 
 
 def clock(seconds):
@@ -39,24 +39,26 @@ class Trimmer:
         top.withdraw()
         top.title(f"{tr('Trim')}: {src.name}")
         top.resizable(False, False)
-        u = max(1, top.winfo_fpixels("1i") / 96)  # scaled displays on Windows
+        u = ui.U
         height = min(405 * u, top.winfo_screenheight() - 260 * u)  # the handles and buttons must fit below the picture
         self.width, self.height, self.u = round(height * 16 / 9), round(height), u
-        f = ttk.Frame(top, padding=16)
+        top["bg"] = ui.BG
+        f = ui.frame(top, padx=ui.px(16), pady=ui.px(16))
         f.grid()
         f.columnconfigure(0, weight=1)
         self.picture = tk.Canvas(f, width=self.width, height=self.height, bg="black", highlightthickness=0)
         self.picture.grid(row=0, column=0, columnspan=3)
-        self.bar = tk.Canvas(f, width=self.width, height=round(36 * u), highlightthickness=0, cursor="sb_h_double_arrow",
-                             bg=ttk.Style().lookup("TFrame", "background") or top["bg"])
-        self.bar.grid(row=1, column=0, columnspan=3, pady=(12, 4))
-        self.times = ttk.Label(f)
+        self.bar = tk.Canvas(f, width=self.width, height=round(40 * u), highlightthickness=0, cursor="sb_h_double_arrow",
+                             bg=ui.BG)
+        self.bar.grid(row=1, column=0, columnspan=3, pady=(ui.px(12), ui.px(4)))
+        self.times = ui.label(f)
         self.times.grid(row=2, column=0, columnspan=3, sticky="w")
-        self.hint = ttk.Label(f)
-        self.hint.grid(row=3, column=0, sticky="w", pady=(12, 0))
-        ttk.Button(f, text=tr("Cancel"), command=top.destroy).grid(row=3, column=1, padx=8, pady=(12, 0))
-        self.save_button = ttk.Button(f, text=tr("Save"), command=self.save, default="active")
-        self.save_button.grid(row=3, column=2, pady=(12, 0))
+        self.hint = ui.label(f, color=ui.MUTED)
+        self.hint.grid(row=3, column=0, sticky="w", pady=(ui.px(12), 0))
+        ui.Button(f, tr("Cancel"), top.destroy).grid(row=3, column=1, padx=ui.px(8), pady=(ui.px(12), 0))
+        self.save_button = ui.Button(f, tr("Save"), self.save, primary=True)
+        self.save_button.grid(row=3, column=2, pady=(ui.px(12), 0))
+        self.bar.bind("<Configure>", lambda e: self.draw())
         self.bar.bind("<ButtonPress-1>", self.press)
         self.bar.bind("<B1-Motion>", lambda e: self.move(self.time_at(e.x)))
         self.bar.bind("<ButtonRelease-1>", lambda e: setattr(self, "dragging", False))
@@ -85,10 +87,9 @@ class Trimmer:
 
     def show(self):
         top = self.window
-        top.update_idletasks()
-        top.geometry(f"+{(top.winfo_screenwidth() - top.winfo_reqwidth()) // 2}"
-                     f"+{max(0, top.winfo_screenheight() - top.winfo_reqheight()) // 3}")
+        ui.center(top)
         top.deiconify()
+        ui.dress(top)
         top.lift()
         top.focus_force()
 
@@ -127,12 +128,12 @@ class Trimmer:
 
     def draw(self):
         u, (start, end) = self.u, (self.x(t) for t in self.ends)
-        self.bar.delete("all")
-        self.bar.create_rectangle(self.x(0), 14 * u, self.x(self.duration), 22 * u, fill=TRACK, width=0)
-        self.bar.create_rectangle(start, 14 * u, end, 22 * u, fill=CHOSEN, width=0)
+        shapes = [ui.box(self.x(0), 16 * u, self.x(self.duration), 24 * u, 4 * u, TRACK), ui.box(start, 16 * u, end, 24 * u, 0, CHOSEN)]
         for i, x in enumerate((start, end)):
             half = (5 if i == self.active else 3) * u  # the wider one is moved by the arrow keys
-            self.bar.create_rectangle(x - half, 4 * u, x + half, 32 * u, fill=HANDLE, outline="#1e1e1e")
+            shapes += [ui.box(x - half - 2 * u, 4 * u, x + half + 2 * u, 36 * u, 5 * u, ui.BG),
+                       ui.box(x - half, 6 * u, x + half, 34 * u, 3 * u, HANDLE)]
+        ui.paint(self.bar, shapes)
         self.times["text"] = tr("Start {}   End {}   Length {}").format(
             *map(clock, (*self.ends, self.ends[1] - self.ends[0])))
         self.save_button.state(["disabled" if self.ends == (0, self.duration) else "!disabled"])

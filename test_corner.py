@@ -5,6 +5,8 @@ MAIN, LEFT, ABOVE = ("Main", 0, 0, 1920, 1080), ("Left", -2560, -200, 2560, 1440
 
 
 class Panel:
+    size = corner.WIDTH, corner.HEIGHT
+
     def __init__(self, root, on_drop):
         self.shown, self.at, self.found = None, (0, 0, False), [MAIN, LEFT, ABOVE]
 

@@ -467,6 +467,37 @@ if MAC:
     def ui_font(size):
         return NSFont.systemFontOfSize_weight_(size, .23)  # medium
 
+    def draw_shapes(shapes, dirty):
+        x, y, w, h = dirty.origin.x, dirty.origin.y, dirty.size.width, dirty.size.height
+        for shape in shapes:
+            x0, y0, x1, y1 = bounds(shape)
+            if x0 > x + w or x1 < x or y0 > y + h or y1 < y:
+                continue
+            kind, points, color, *rest = shape
+            if kind in ("text", "ui"):
+                size, text = rest
+                NSString.stringWithString_(text).drawAtPoint_withAttributes_(points, {
+                    NSFontAttributeName: ui_font(size) if kind == "ui" else NSFont.fontWithName_size_("Arial", size),
+                    NSForegroundColorAttributeName: ns_color(color)})
+                continue
+            if kind == "block":
+                ns_color(color).set()
+                NSRectFill(NSMakeRect(points[0], points[1], points[2] - points[0], points[3] - points[1]))
+                continue
+            path = NSBezierPath.bezierPath()
+            path.moveToPoint_(points[:2])
+            for i in range(2, len(points), 2):
+                path.lineToPoint_(points[i:i + 2])
+            if kind == "poly":
+                ns_color(color).set()
+                path.fill()
+            else:
+                path.setLineWidth_(rest[0])
+                path.setLineCapStyle_(1)
+                path.setLineJoinStyle_(1)
+                ns_color(color, rest[1]).set()
+                path.stroke()
+
     class Drawing(objc.lookUpClass("NSView")):
         def isFlipped(self):
             return True
@@ -475,35 +506,7 @@ if MAC:
             return None  # the Tk window underneath handles the mouse
 
         def drawRect_(self, dirty):
-            x, y, w, h = dirty.origin.x, dirty.origin.y, dirty.size.width, dirty.size.height
-            for shape in self.shapes:
-                x0, y0, x1, y1 = bounds(shape)
-                if x0 > x + w or x1 < x or y0 > y + h or y1 < y:
-                    continue
-                kind, points, color, *rest = shape
-                if kind in ("text", "ui"):
-                    size, text = rest
-                    NSString.stringWithString_(text).drawAtPoint_withAttributes_(points, {
-                        NSFontAttributeName: ui_font(size) if kind == "ui" else NSFont.fontWithName_size_("Arial", size),
-                        NSForegroundColorAttributeName: ns_color(color)})
-                    continue
-                if kind == "block":
-                    ns_color(color).set()
-                    NSRectFill(NSMakeRect(points[0], points[1], points[2] - points[0], points[3] - points[1]))
-                    continue
-                path = NSBezierPath.bezierPath()
-                path.moveToPoint_(points[:2])
-                for i in range(2, len(points), 2):
-                    path.lineToPoint_(points[i:i + 2])
-                if kind == "poly":
-                    ns_color(color).set()
-                    path.fill()
-                else:
-                    path.setLineWidth_(rest[0])
-                    path.setLineCapStyle_(1)
-                    path.setLineJoinStyle_(1)
-                    ns_color(color, rest[1]).set()
-                    path.stroke()
+            draw_shapes(self.shapes, dirty)
 
     class Surface:
         def __init__(self, top, im, size, path):

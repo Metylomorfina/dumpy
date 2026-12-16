@@ -10,7 +10,7 @@ import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog, font as tkfont, messagebox, ttk
+from tkinter import filedialog, messagebox
 
 import imageio_ffmpeg
 import pillow_heif
@@ -22,6 +22,7 @@ import lang
 import metadata
 import system
 import trim
+import ui
 import update
 from corner import Corner
 from lang import tr, tr_option
@@ -38,7 +39,6 @@ NO_WINDOW = 0 if MAC else subprocess.CREATE_NO_WINDOW
 # background conversion runs at low priority so that it does not slow the computer down
 NICE = ["nice", "-n", "10"] if MAC else []
 LOW_PRIORITY = 0 if MAC else subprocess.BELOW_NORMAL_PRIORITY_CLASS
-MUTED = "systemSecondaryLabelColor" if MAC else "#5c6666"
 CONFIG = Path.home() / ".dumpy.json"
 
 # Estimates measured on a 4096×2560 screen (macOS, i7-9750H): screenshots relative to PNG, recordings to
@@ -408,11 +408,10 @@ class App:
         root.protocol("WM_DELETE_WINDOW", self.hide_window)
         root.bind("<KeyPress>", self.capture_key)
         root.bind("<FocusOut>", lambda e: e.widget is root and self.end_capture())
+        root.withdraw()
+        ui.setup(root)
         self.build()
-        if CONFIG.exists():
-            root.withdraw()
-        else:  # first run: show the window, because the icon alone is easy to miss
-            self.save_config()
+        ui.dress(root)
         if MAC:
             root.createcommand("tk::mac::Quit", self.close)
             # opening the app again from Finder shows the settings
@@ -425,85 +424,55 @@ class App:
         self.drops = queue.Queue()  # drops arrive outside the Tk loop, tick handles them
         self.corner = Corner(root, lambda *drop: self.drops.put(drop), self.cfg["monitor"])
         self.refresh_monitors()
+        self.content.grid(row=0, column=0)
+        ui.center(root)
+        if not CONFIG.exists():  # first run: show the window, because the icon alone is easy to miss
+            self.save_config()
+            root.deiconify()
         self.tick()
         if getattr(sys, "frozen", False):
             self.check_daily()
 
     def build(self):
-        """Window content and icon menu in the current language."""
-        root = self.root
-        tabs = ttk.Notebook(root)
-        tabs.grid(padx=12, pady=(12, 0), sticky="nsew")
-        f = ttk.Frame(tabs, padding=16)
-        tabs.add(f, text=tr("General"))
-        tabs.add(self.hotkeys_tab(tabs), text=tr("Shortcuts"))
-        capture = ttk.Frame(f)
-        capture.grid(row=0, column=0, columnspan=4, sticky="ew")
-        self.buttons = [
-            ttk.Button(capture, text=tr("Full screen"), command=lambda: self.shoot(self.grab_full)),
-            ttk.Button(capture, text=tr("Select area"), command=lambda: self.shoot(self.grab_region)),
-            ttk.Button(capture, text=tr("Record sound"), command=lambda: self.toggle_recording(sound_only=True)),
-        ]
-        self.rec_button = ttk.Button(capture, text=tr("Record"), command=self.toggle_recording)
-        for i, b in enumerate([*self.buttons[:2], self.rec_button, self.buttons[2]]):
-            capture.columnconfigure(i, weight=1, uniform="capture")
-            b.grid(row=0, column=i, padx=(2 * i, 6 - 2 * i), sticky="ew")  # equal widths and even edges
-        self.format_table(f, 1, "image", tr("Screenshots"), IMAGE, (tr("vs. PNG"), tr("quality loss")))
-        self.format_table(f, 10, "video", tr("Recordings"), VIDEO,
-                          (tr("vs. raw"), tr("quality loss"), tr("encoding time")))
-        sound = ttk.Frame(f)
-        sound.grid(row=19, column=0, columnspan=4, sticky="w", pady=(10, 0))
-        ttk.Label(sound, text=tr("Sound")).grid(row=0, column=0, padx=(0, 12))
-        self.sound = {}
-        for i, (key, text) in enumerate((("system_audio", tr("computer")), ("microphone", tr("microphone"))), 1):
-            self.sound[key] = tk.BooleanVar(value=self.cfg[key])
-            box = ttk.Checkbutton(sound, text=text, variable=self.sound[key], command=lambda k=key: self.toggle_sound(k))
-            box.grid(row=0, column=i, padx=(0, 16))
-            if key == "system_audio" and not audio.SYSTEM_AUDIO:
-                box.state(["disabled"])
-        f.columnconfigure(3, weight=1)
+        """Window content and icon menu in the current language; the caller puts the content in the window."""
+        self.content = page = ui.frame(self.root, padx=ui.px(16), pady=ui.px(16))
+        capture = ui.frame(page)
+        capture.grid(sticky="ew")
+        tiles = [ui.Tile(capture, tr(text), command, icon=icon, width=124) for icon, text, command in (
+            ("full", "Full screen", lambda: self.shoot(self.grab_full)),
+            ("region", "Select area", lambda: self.shoot(self.grab_region)),
+            ("record", "Record", self.toggle_recording),
+            ("record_sound", "Record sound", lambda: self.toggle_recording(sound_only=True)))]
+        for i, tile in enumerate(tiles):
+            capture.columnconfigure(i, weight=1)
+            tile.grid(row=0, column=i, padx=(0 if i == 0 else ui.px(8), 0), sticky="ew")
+        self.rec_button = tiles.pop(2)
+        self.buttons = tiles  # disabled while recording
 
-        ttk.Separator(f).grid(row=20, column=0, columnspan=4, sticky="ew", pady=(16, 12))
-        saving = ttk.Frame(f)
-        saving.grid(row=21, column=0, columnspan=4, sticky="ew")
-        saving.columnconfigure(1, weight=1)
-        ttk.Label(saving, text=tr("Save to")).grid(row=0, column=0, sticky="w", padx=(0, 8))
-        self.folder = ttk.Label(saving, text=self.cfg["folder"], wraplength=300, foreground=MUTED)
-        self.folder.grid(row=0, column=1, sticky="w")
-        ttk.Button(saving, text=tr("Change…"), command=self.pick_folder).grid(row=0, column=2, sticky="e", padx=(8, 0))
-        self.autostart = tk.BooleanVar(value=system.autostart_enabled())
-        box = ttk.Checkbutton(f, text=tr("Start at login"), variable=self.autostart,
-                              command=self.toggle_autostart)
-        box.grid(row=22, column=0, columnspan=3, sticky="w", pady=(8, 0))
-        language = ttk.Combobox(f, values=list(lang.LANGUAGES.values()), state="readonly", width=8)
-        language.set(lang.LANGUAGES[lang.current])
-        language.grid(row=22, column=3, sticky="e", pady=(8, 0))
-        self.buttons.append(language)  # the menu and the button show "Stop" while recording, so no rebuilding then
-        language.bind("<<ComboboxSelected>>", lambda e: self.set_language(list(lang.LANGUAGES)[language.current()]))
-        self.monitor_row = ttk.Frame(f)
-        self.monitor_row.grid(row=23, column=0, columnspan=4, sticky="ew", pady=(8, 0))
-        self.monitor_row.columnconfigure(0, weight=1)
-        ttk.Label(self.monitor_row, text=tr("Drop corner on")).grid(row=0, column=0, sticky="w")
-        self.monitor = ttk.Combobox(self.monitor_row, state="readonly", width=34, postcommand=self.refresh_monitors)
-        self.monitor.grid(row=0, column=1, sticky="e")
-        self.monitor.bind("<<ComboboxSelected>>", lambda e: self.set_monitor(self.monitors[self.monitor.current()]))
-        if not getattr(sys, "frozen", False):  # when run from source there is nothing to put into autostart
-            box.state(["disabled"])
-        update_title = tr("Update to {}").format(self.release["version"]) if self.release \
-            else tr("Check for updates")
-        self.update_button = ttk.Button(f, text=update_title, command=self.update_clicked)
-        self.update_button.grid(row=24, column=3, sticky="e", pady=(12, 0))
-        ttk.Label(f, text=f"Dumpy {update.VERSION}", foreground=MUTED).grid(
-            row=24, column=0, columnspan=3, sticky="w", pady=(12, 0))
-        if not getattr(sys, "frozen", False):  # when run from source, git does the updating
-            self.update_button.state(["disabled"])
-        self.status = ttk.Label(root, foreground=MUTED, wraplength=480,
-                                text=tr("You can also drag files into the bottom-left corner of the screen."))
-        self.status.grid(sticky="w", padx=16, pady=12)
-        self.content = tabs, self.status
+        bar = ui.tab_bar(page)
+        bar.grid(sticky="ew", pady=ui.px(14))
+        stack = ui.frame(page)
+        stack.grid(sticky="nsew")
+        self.tab = tk.StringVar(value=self.tab.get() if hasattr(self, "tab") else "Screenshots")
+        self.tabs = {}
+        for i, (name, fill) in enumerate((("Screenshots", self.screenshots_tab), ("Recordings", self.recordings_tab),
+                                          ("Shortcuts", self.hotkeys_tab), ("General", self.general_tab))):
+            bar.columnconfigure(i, weight=1, uniform="tab")
+            ui.Tab(bar, tr(name), self.tab, name, self.show_tab).grid(row=0, column=i, sticky="ew")
+            self.tabs[name] = ui.frame(stack)
+            self.tabs[name].grid(row=0, column=0, sticky="nsew")
+            self.tabs[name].columnconfigure(0, weight=1)
+            fill(self.tabs[name])
+        stack.update_idletasks()  # all tabs are in one cell; its size stays, so the window does not jump
+        stack.columnconfigure(0, weight=1, minsize=stack.winfo_reqwidth())
+        stack.rowconfigure(0, minsize=stack.winfo_reqheight())
+        self.show_tab()
+        self.status = ui.label(page, tr("You can also drag files into the bottom-left corner of the screen."), ui.MUTED,
+                               wraplength=ui.px(510), anchor="w")
+        self.status.grid(sticky="ew", pady=(ui.px(14), 0))
         self.menubar = MenuBar(self.clicks.put, [
             *((key, tr(title)) for key, title in self.HOTKEY_ACTIONS.items()), None,
-            ("settings", tr("Settings…")), ("update", update_title), None, ("quit", tr("Quit Dumpy"))])
+            ("settings", tr("Settings…")), ("update", self.update_button.text), None, ("quit", tr("Quit Dumpy"))])
         self.menubar.set_hotkeys(self.cfg["hotkeys"])
 
     def set_language(self, language):
@@ -512,26 +481,30 @@ class App:
         lang.current = language
         self.set_config("language", language)
         self.menubar.close()
-        for child in self.content:
-            child.destroy()
+        old = self.content
         self.build()
         self.refresh_monitors()
+        self.content.grid(row=0, column=0)  # over the old content, so a half-built window is never visible
+        old.destroy()
 
     def refresh_monitors(self):
         """The choice of a monitor, shown only when there is more than one."""
-        found = self.corner.panel.monitors()
-        self.monitors = [name for name, *_ in found]
+        found = self.monitor_items()
         if len(found) < 2:
             self.monitor_row.grid_remove()
             return
-        self.monitor["values"] = [f"{name}, {width}×{height}" + (f" ({tr('main')})" if i == 0 else "")
-                                  for i, (name, _, _, width, height) in enumerate(found)]
-        self.monitor.current(self.monitors.index(self.corner.monitor) if self.corner.monitor in self.monitors else 0)
+        names = [name for name, *_ in self.corner.panel.monitors()]
+        self.monitor.text = found[names.index(self.corner.monitor) if self.corner.monitor in names else 0][0]
         self.monitor_row.grid()
+
+    def monitor_items(self):
+        return [(f"{name}, {width}×{height}" + (f" ({tr('main')})" if i == 0 else ""), lambda n=name: self.set_monitor(n))
+                for i, (name, _, _, width, height) in enumerate(self.corner.panel.monitors())]
 
     def set_monitor(self, name):
         self.corner.monitor = name
         self.set_config("monitor", name)
+        self.refresh_monitors()
         self.corner.message(tr("Drop files in this corner."))  # shows which monitor it is
 
     def toggle_sound(self, key):
@@ -545,53 +518,103 @@ class App:
         self.error(tr("Dumpy has no permission to use the microphone. Turn it on in System Settings → "
                       "Privacy & Security → Microphone."))
 
-    def format_table(self, f, row, key, title, options, columns):
+    def show_tab(self):
+        self.end_capture()
+        for name, tab in self.tabs.items():
+            tab.grid() if name == self.tab.get() else tab.grid_remove()
+
+    def format_list(self, f, key, options, columns):
         """Format picker; the columns come from the name: "name: size, loss, time"."""
-        bold = tkfont.nametofont("TkDefaultFont").copy()
-        bold.configure(weight="bold")
-        self.fonts = [*getattr(self, "fonts", []), bold]  # Tk loses a font without a reference
+        places = 36, 194, 332, 416
         choice = tk.StringVar(value=self.cfg[key])
-        setattr(self, f"{key}_choice", choice)
-        ttk.Label(f, text=title, font=bold).grid(row=row, column=0, sticky="w", pady=(18, 4))
-        for i, text in enumerate(columns, 1):
-            ttk.Label(f, text=text, foreground=MUTED).grid(row=row, column=i, sticky="w", padx=(16, 0), pady=(18, 4))
-        for r, option in enumerate(options, row + 1):
+        header = ui.frame(f, height=ui.px(24))
+        header.grid(sticky="ew")
+        for x, text in zip(places, (tr("Format"), *columns)):
+            ui.label(header, text, ui.MUTED).place(x=ui.px(x), y=0)
+        for option in options:
             name, rest = option.split(": ")
-            ttk.Radiobutton(f, text=" " + tr_option(name), value=option, variable=choice,
-                            command=lambda: self.set_config(key, choice.get())).grid(row=r, column=0, sticky="w", pady=2)
-            for i, text in enumerate(rest.split(", "), 1):
-                label = ttk.Label(f, text=tr_option({"lossless": "none"}.get(
-                    text, text.removeprefix("loss ").removeprefix("time "))))
-                label.grid(row=r, column=i, sticky="w", padx=(16, 0))
-                label.bind("<Button-1>", lambda e, o=option: (choice.set(o), self.set_config(key, o)))
+            texts = [name, *({"lossless": "none"}.get(part, part.removeprefix("loss ").removeprefix("time "))
+                             for part in rest.split(", "))]
+            ui.Choice(f, list(zip(places, map(tr_option, texts))), choice, option,
+                      lambda: self.set_config(key, choice.get())).grid(sticky="ew")
+
+    def screenshots_tab(self, f):
+        self.format_list(f, "image", IMAGE, (tr("vs. PNG"), tr("quality loss")))
+
+    def recordings_tab(self, f):
+        self.format_list(f, "video", VIDEO, (tr("vs. raw"), tr("quality loss"), tr("encoding time")))
+        sound = ui.frame(f)
+        sound.grid(sticky="w", pady=(ui.px(12), 0), padx=(ui.px(11), 0))
+        ui.label(sound, tr("Sound")).grid(row=0, column=0, padx=(0, ui.px(16)))
+        self.sound = {}
+        for i, (key, text) in enumerate((("system_audio", tr("computer")), ("microphone", tr("microphone"))), 1):
+            self.sound[key] = tk.BooleanVar(value=self.cfg[key])
+            switch = ui.Switch(sound, text, self.sound[key], lambda k=key: self.toggle_sound(k))
+            switch.grid(row=0, column=i, padx=(0, ui.px(20)))
+            if key == "system_audio" and not audio.SYSTEM_AUDIO:
+                switch.state(["disabled"])
+
+    def general_tab(self, f):
+        def row(text, control, *place):
+            """Adds a line with a title and a control on the right."""
+            line = ui.frame(f)
+            line.grid(sticky="ew", pady=ui.px(5))
+            line.columnconfigure(1, weight=1)
+            ui.label(line, text).grid(row=0, column=0, sticky="w")
+            widget = control(line)
+            widget.grid(row=0, column=2, sticky="e")
+            return line, widget
+
+        line, _ = row(tr("Save to"), lambda line: ui.Button(line, tr("Change…"), self.pick_folder))
+        self.folder = ui.label(line, self.cfg["folder"], ui.MUTED, wraplength=ui.px(300))
+        self.folder.grid(row=0, column=1, sticky="w", padx=ui.px(12))
+        self.autostart = tk.BooleanVar(value=system.autostart_enabled())
+        _, switch = row(tr("Start at login"), lambda line: ui.Switch(line, "", self.autostart, self.toggle_autostart))
+        if not getattr(sys, "frozen", False):  # when run from source there is nothing to put into autostart
+            switch.state(["disabled"])
+        language = tk.StringVar(value=lang.current)
+
+        def languages(line):
+            bar = ui.tab_bar(line)
+            for i, (code, name) in enumerate(lang.LANGUAGES.items()):
+                # the capture button and the menu show "Stop" while recording, so no rebuilding then
+                tab = ui.Tab(bar, name, language, code, lambda: self.root.after_idle(self.set_language, language.get()))
+                tab.grid(row=0, column=i)
+                self.buttons.append(tab)
+            return bar
+
+        row(tr("Language"), languages)
+        self.monitor_row, self.monitor = row(tr("Drop corner on"), lambda line: ui.Menu(line, self.monitor_items, 290))
+        update_title = tr("Update to {}").format(self.release["version"]) if self.release \
+            else tr("Check for updates")
+        _, self.update_button = row(f"Dumpy {update.VERSION}", lambda line: ui.Button(
+            line, update_title, self.update_clicked, primary=bool(self.release)))
+        if not getattr(sys, "frozen", False):  # when run from source, git does the updating
+            self.update_button.state(["disabled"])
 
     HOTKEY_ACTIONS = {"full": "Full-screen screenshot", "region": "Area screenshot", "record": "Record screen",
                       "record_sound": "Record sound only",
                       "full_lossless": "Full-screen screenshot, lossless", "region_lossless": "Area screenshot, lossless",
                       "record_lossless": "Record screen, lossless"}
 
-    def hotkeys_tab(self, parent):
-        f = ttk.Frame(parent, padding=16)
+    def hotkeys_tab(self, f):
         self.capturing = None
         self.hotkey_buttons = {}
-        f.columnconfigure(0, weight=1)
         for row, (key, title) in enumerate(self.HOTKEY_ACTIONS.items()):
-            gap = (18 if key == "full_lossless" else 4, 4)  # space before the "lossless" group
-            ttk.Label(f, text=tr(title)).grid(row=row, column=0, sticky="w", padx=(0, 24), pady=gap)
-            b = ttk.Button(f, text=self.cfg["hotkeys"][key], width=20, command=lambda k=key: self.start_capture(k))
+            gap = (ui.px(12 if key == "full_lossless" else 2), ui.px(2))  # space before the "lossless" group
+            ui.label(f, tr(title)).grid(row=row, column=0, sticky="w", padx=(0, ui.px(24)), pady=gap)
+            b = ui.Button(f, self.cfg["hotkeys"][key], lambda k=key: self.start_capture(k), width=180)
             b.grid(row=row, column=1, pady=gap, sticky="e")
             self.hotkey_buttons[key] = b
-        ttk.Label(f, text=tr("Click a shortcut, then press a new one. Esc cancels.\n"
-                             "“Lossless” ignores the format chosen in the General tab."),
-                  foreground=MUTED).grid(
-            row=len(self.HOTKEY_ACTIONS), column=0, columnspan=2, sticky="w", pady=(18, 0))
-        return f
+        ui.label(f, tr("Click a shortcut, then press a new one. Esc cancels.\n"
+                       "“Lossless” ignores the format chosen in the Recordings and Screenshots tabs."), ui.MUTED).grid(
+            row=len(self.HOTKEY_ACTIONS), column=0, columnspan=2, sticky="w", pady=(ui.px(12), 0))
 
     def start_capture(self, key):
         self.end_capture()
         self.hotkeys.set({})  # otherwise the current shortcuts would fire instead of being read
         self.capturing = key
-        self.hotkey_buttons[key]["text"] = tr("Press a new shortcut…")
+        self.hotkey_buttons[key].text = tr("Press a new shortcut…")
         self.root.focus_force()
 
     def capture_key(self, event):
@@ -623,7 +646,7 @@ class App:
         if new != old:
             self.set_config("hotkeys", new)
             self.status["text"] = f"{tr(self.HOTKEY_ACTIONS[key])}: {combo}"
-        self.hotkey_buttons[key]["text"] = new[key]
+        self.hotkey_buttons[key].text = new[key]
         self.menubar.set_hotkeys(new)
 
     def show_window(self):
@@ -692,7 +715,8 @@ class App:
         self.release = release
         if release:
             title = tr("Update to {}").format(release["version"])
-            self.update_button["text"] = title
+            self.update_button.primary = bool(self.release)
+            self.update_button.text = title
             self.menubar.set_title("update", title)
             self.announce(tr("New version of Dumpy: {}").format(release["version"]))
         elif manual:
@@ -863,7 +887,8 @@ class App:
             return
         SAVING.add(raw.name.removesuffix("raw.mkv"))
         self.rec_lossless = force_lossless
-        self.rec_button["text"] = tr("Stop")
+        self.rec_button.icon = "stop"
+        self.rec_button.text = tr("Stop")
         self.status["text"] = tr("Recording…")
         for b in self.buttons:
             b.state(["disabled"])
@@ -873,7 +898,8 @@ class App:
 
     def stop_recording(self):
         rec, self.rec = self.rec, None
-        self.rec_button["text"] = tr("Record")
+        self.rec_button.icon = "record"
+        self.rec_button.text = tr("Record")
         for b in self.buttons:
             b.state(["!disabled"])
         self.menubar.set_recording(False)

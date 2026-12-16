@@ -237,6 +237,7 @@ the Python 3.14 installer from python.org.
 | `audio.py` | computer sound and microphone |
 | `corner.py` | panel in the corner of the screen |
 | `trim.py` | window for trimming videos |
+| `ui.py` | colors, icons and controls shared by all windows |
 | `metadata.py` | removing metadata from images |
 | `lang.py` | Polish translation of the interface |
 | `system.py` | shortcuts, clipboard, start at login |
@@ -251,6 +252,7 @@ Tests:
     .venv/bin/python test_editor.py
     .venv/bin/python test_lang.py
     .venv/bin/python test_trim.py
+    .venv/bin/python test_ui.py
     .venv/bin/python test_update.py
 
 Building, separately on each system (needs `pip install pyinstaller`):

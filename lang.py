@@ -7,6 +7,8 @@ current = "en"
 PL = {
     # settings window
     "General": "Ogólne",
+    "Format": "Format",
+    "Language": "Język",
     "Shortcuts": "Skróty",
     "Full screen": "Cały ekran",
     "Select area": "Zaznacz obszar",
@@ -52,8 +54,8 @@ PL = {
     "Recording": "Nagrywanie",
     "Settings…": "Ustawienia…",
     "Quit Dumpy": "Zakończ Dumpy",
-    "Click a shortcut, then press a new one. Esc cancels.\n“Lossless” ignores the format chosen in the General tab.":
-        "Kliknij skrót, a potem wciśnij nowy. Esc anuluje.\n„Bez strat” działa niezależnie od formatu wybranego w zakładce Ogólne.",
+    "Click a shortcut, then press a new one. Esc cancels.\n“Lossless” ignores the format chosen in the Recordings and Screenshots tabs.":
+        "Kliknij skrót, a potem wciśnij nowy. Esc anuluje.\n„Bez strat” działa niezależnie od formatu wybranego w zakładkach Nagrania i Zrzuty.",
     "Press a new shortcut…": "Wciśnij nowy skrót…",
     "Shortcuts used by another program: {}": "Skróty zajęte przez inny program: {}",
     "{}: add {}": "{}: dodaj {}",

@@ -8,6 +8,7 @@ from unittest import mock
 
 import app
 import trim
+import ui
 
 assert [trim.clock(t) for t in (0, 9.96, 59.96, 75.3, 3725)] == ["0:00.0", "0:10.0", "1:00.0", "1:15.3", "1:02:05.0"]
 assert trim.place((2, 5), 0, -1, 10) == (0, 5) and trim.place((2, 5), 1, 99, 10) == (2, 10)
@@ -75,7 +76,7 @@ with tempfile.TemporaryDirectory() as d:
     folder = Path(window.folder.name)
 
     # everything fits on a small screen scaled to 150%
-    with mock.patch.multiple(tk.Misc, winfo_screenheight=lambda s: 800, winfo_fpixels=lambda s, n: 144):
+    with mock.patch.multiple(tk.Misc, winfo_screenheight=lambda s: 800), mock.patch.object(ui, "U", 1.5):
         small = trim.Trimmer(root, made["recording.mkv"], 4, [app.FFMPEG], app.NO_WINDOW, None)
     root.update_idletasks()
     assert small.u == 1.5 and small.window.winfo_reqheight() < 800 - 72, small.window.winfo_reqheight()
