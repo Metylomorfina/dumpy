@@ -27,7 +27,8 @@ The interface is available in English and Polish.
 - **Drop-to-compress corner:** drag images or videos into the bottom-left corner of the screen and drop them there.
   Dumpy writes a smaller copy and keeps the original. HEIC photos from an iPhone work too.
 - **Extract sound from a video:** drop it on the upper left part of the same panel.
-- **Remove metadata:** drop a photo or a video on the right part to get a copy without location, camera and dates. The
+- **Trim a video:** drop it on the upper right part, drag the two handles and save a copy without the beginning or the end.
+- **Remove metadata:** drop a photo or a video on the lower right part to get a copy without location, camera and dates. The
   picture itself is not touched.
 - **Know the cost before you choose:** every format shows its expected size, quality loss and encoding time.
 - **Global shortcuts** that work in any program and can be changed. A separate set always captures without loss,
@@ -151,7 +152,12 @@ Uncompressed sound is packed into FLAC.
 
 **The corner panel.** It appears when you drag a file into the bottom-left corner of the screen:
 
-<img src="docs/corner.png" width="400" alt="Panel with three zones: extract sound, compress, remove metadata">
+<img src="docs/corner.png" width="400" alt="Panel with four zones: extract sound, trim, compress, remove metadata">
+
+**Trimming.** A window shows the frame at the handle you are moving: the first one that stays or the last one. Save writes a
+new file and leaves the original alone. Simply copying a part of a video can only start at certain frames, often many seconds
+apart, so Dumpy encodes the chosen part again and the cut is exact. Lossless recordings stay lossless. Other videos are
+saved as high-quality MP4 (H.264, or H.265 for 10-bit video), with a small loss that should not be visible.
 
 **Removing metadata.** Works with JPG, PNG, WebP, HEIC, AVIF and videos. Dumpy cuts out or blanks only the metadata and never
 encodes again, so every pixel stays the same. It keeps what is needed to show the file correctly: the rotation and the
@@ -198,6 +204,7 @@ Version 1.0 has no updater, so a newer version has to be downloaded by hand.
 - macOS records only the main screen; Windows records all screens together.
 - An area is selected on the screen with the mouse on macOS, and across all screens on Windows.
 - The raw recording stays on disk until the conversion ends. Full-screen 4K animation can take 5–6 GB per minute.
+- Trimming cuts off only the beginning and the end. The window has no playback, and a part from the middle cannot be removed.
 - A recording can be dropped in the corner only after it is saved; until then Dumpy asks you to try again in a moment.
 - Lossless MKV files need a player such as VLC or mpv. QuickTime will most likely not open them. Choose H.264
   compatible if that matters more than a perfect picture.
@@ -219,6 +226,7 @@ the Python 3.14 installer from python.org.
 | `editor.py` | area selection and drawing |
 | `audio.py` | computer sound and microphone |
 | `corner.py` | panel in the corner of the screen |
+| `trim.py` | window for trimming videos |
 | `metadata.py` | removing metadata from images |
 | `lang.py` | Polish translation of the interface |
 | `system.py` | shortcuts, clipboard, start at login |
@@ -231,6 +239,7 @@ Tests:
     .venv/bin/python test_audio.py
     .venv/bin/python test_editor.py
     .venv/bin/python test_lang.py
+    .venv/bin/python test_trim.py
     .venv/bin/python test_update.py
 
 Building, separately on each system (needs `pip install pyinstaller`):

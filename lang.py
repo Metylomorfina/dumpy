@@ -75,6 +75,13 @@ PL = {
     "Compress": "Kompresuj",
     "Extract sound": "Wyciągnij dźwięk",
     "Remove metadata": "Usuń metadane",
+    "Trim": "Przytnij",
+    "Cancel": "Anuluj",
+    "Save": "Zapisz",
+    "Start {}   End {}   Length {}": "Początek {}   Koniec {}   Długość {}",
+    "Preparing the preview… {}%": "Przygotowuję podgląd… {}%",
+    "Arrow keys move by 0.1 s, with Shift by 1 s.": "Strzałki przesuwają o 0,1 s, z Shiftem o 1 s.",
+    "{}: this is not a video": "{}: to nie jest film",
     "Removing metadata, files: {}": "Usuwam metadane, plików: {}",
     "{}: saved without metadata": "{}: zapisano bez metadanych",
     "{}: cannot remove metadata from this file (works with JPG, PNG, WebP, HEIC, AVIF and videos)":

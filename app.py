@@ -21,6 +21,7 @@ import editor
 import lang
 import metadata
 import system
+import trim
 import update
 from corner import Corner
 from lang import tr, tr_option
@@ -233,6 +234,39 @@ def extract_sound(src, folder):
 def file_info(src):
     return subprocess.run([FFMPEG, "-hide_banner", "-i", src], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                           errors="replace", creationflags=NO_WINDOW).stderr
+
+
+def video_length(src):
+    """Seconds; an error if the dropped file is not a video."""
+    check_dropped(src)
+    info = file_info(src)
+    found = re.search(r"Duration: (\d+):(\d+):([\d.]+)", info)
+    if src.suffix.lower() not in VIDEO_FILES or "Video: " not in info or not found:
+        raise RuntimeError(tr("{}: this is not a video").format(src.name))
+    return int(found[1]) * 3600 + int(found[2]) * 60 + float(found[3])
+
+
+def trim_video(src, folder, start, end):
+    """Saves a part of a dropped video. Encodes again, because copying can only start at a key frame, seconds away,
+    and copied sound would keep a part that was cut off."""
+    picture = re.search(r"Video: .*", file_info(src))[0]
+    ext = src.suffix.lower()
+    if re.search(r", (gbr|rgb|bgr)", picture) or "High 4:4:4 Predictive" in picture:  # lossless, also what Dumpy records
+        if ext == ".webm":
+            args = next(args for kind, args in VIDEO.values() if kind == ".webm")
+        else:
+            ext, args = next(iter(VIDEO.values()))
+            if "High 4:4:4 Predictive), yuv" in picture:
+                args = args.replace("libx264rgb", "libx264")
+    elif re.search(r"yuv\w+1[02]le", picture):  # HDR from a phone needs more than 8 bits
+        ext, args = ".mp4", "-c:v libx265 -pix_fmt yuv420p10le -preset fast -crf 18 -tag:v hvc1 -x265-params log-level=error"
+    else:
+        ext, args = ".mp4", VIDEO[next(name for name in VIDEO if "compatible" in name)][1]
+        args = args.replace(COLORS, "").replace("-crf 20", "-crf 18")
+    dst = reserve_path(folder, src.stem, ext)
+    encode(src, dst, ["-map", "0:V:0", "-map", "0:a?", *args.split(), *AUDIO[ext]],
+           ["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", src])
+    return dst
 
 
 def remove_metadata(src, folder):
@@ -633,6 +667,17 @@ class App:
         self.run_update(lambda: update.download(self.release, app), lambda work: self.install_update(work, app),
                         self.error)
 
+    def trim(self, src):
+        try:
+            length = video_length(src)
+        except RuntimeError as e:
+            self.error(str(e))
+            return
+        trim.Trimmer(self.root, src, length, [*NICE, FFMPEG], NO_WINDOW | LOW_PRIORITY,
+                     lambda start, end: self.submit(trim_video, src, self.cfg["folder"], start, end)).show()
+        if MAC:
+            activate()
+
     def install_update(self, work, app):
         self.updating = True  # a second click will not download it again
         if self.rec or self.shooting:  # closing would interrupt the user's work
@@ -674,6 +719,11 @@ class App:
             self.root.after_idle(handle, value)
         while not self.drops.empty():
             paths, action = self.drops.get()
+            if action == "trim":
+                self.corner.hide()
+                for path in paths:
+                    self.trim(Path(path))
+                continue
             for path in paths:
                 if action == "extract":
                     self.submit(extract_sound, Path(path), self.cfg["folder"])

@@ -6,9 +6,10 @@ from lang import tr
 
 WIDTH, HEIGHT = 400, 130
 ZONES = {  # action: text, x, y from the bottom, width, height; the corner itself means compressing
-    "compress": ("Compress", 0, 0, 240, 65),
-    "extract": ("Extract sound", 0, 65, 240, 65),
-    "clean": ("Remove metadata", 240, 0, 160, 130),
+    "compress": ("Compress", 0, 0, 200, 65),
+    "extract": ("Extract sound", 0, 65, 200, 65),
+    "clean": ("Remove metadata", 200, 0, 200, 65),
+    "trim": ("Trim", 200, 65, 200, 65),
 }
 
 if sys.platform == "darwin":
@@ -74,7 +75,7 @@ if sys.platform == "darwin":
                 glass.addSubview_(zone)
                 self.zones.append(zone)
             self.lines = [NSBox.alloc().initWithFrame_(NSMakeRect(*frame))
-                          for frame in ((16, 65, 208, 1), (240, 16, 1, 98))]
+                          for frame in ((16, 65, 368, 1), (200, 16, 1, 98))]
             for line in self.lines:
                 line.setBoxType_(2)  # separator
                 glass.addSubview_(line)
