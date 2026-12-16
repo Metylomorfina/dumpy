@@ -10,10 +10,8 @@ PL = {
     "Format": "Format",
     "Language": "Język",
     "Shortcuts": "Skróty",
-    "Full screen": "Cały ekran",
-    "Select area": "Zaznacz obszar",
-    "Record": "Nagrywaj",
-    "Record sound": "Nagraj dźwięk",
+    "Record area": "Nagrywaj obszar",
+    "Record sound": "Nagrywaj dźwięk",
     "Stop": "Stop",
     "Screenshots": "Zrzuty",
     "Recordings": "Nagrania",
@@ -26,6 +24,14 @@ PL = {
     "microphone": "z mikrofonu",
     "Save to": "Zapis w",
     "Change…": "Zmień…",
+    "Where should Dumpy save your files?": "Gdzie Dumpy ma zapisywać pliki?",
+    "Screenshots and recordings will go to this folder. You can change it later in the General tab.":
+        "Zrzuty i nagrania będą trafiać do tego folderu. Możesz go później zmienić w zakładce Ogólne.",
+    "When you close the window, Dumpy keeps running as an icon in the menu bar at the top of the screen.":
+        "Po zamknięciu okna Dumpy działa dalej jako ikona w pasku menu na górze ekranu.",
+    "When you close the window, Dumpy keeps running as an icon next to the clock.":
+        "Po zamknięciu okna Dumpy działa dalej jako ikona przy zegarze.",
+    "Use this folder": "Użyj tego folderu",
     "Start at login": "Uruchamiaj po zalogowaniu",
     "Check for updates": "Sprawdź aktualizacje",
     "Drop corner on": "Róg do przeciągania na",
@@ -77,6 +83,7 @@ PL = {
     "Copy ({}+C)": "Kopiuj ({}+C)",
     "Save ({}+S or Enter)": "Zapisz ({}+S lub Enter)",
     "Close (Esc)": "Zamknij (Esc)",
+    "Record (Enter)": "Nagrywaj (Enter)",
     # messages
     "Compress": "Kompresuj",
     "Extract sound": "Wyciągnij dźwięk",

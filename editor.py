@@ -18,9 +18,10 @@ TOOLS = {"pen": "Pen", "line": "Line", "arrow": "Arrow", "rect": "Rectangle", "m
          "hide": "Hide", "text": "Text"}
 MOD = "Cmd" if MAC else "Ctrl"
 HINTS = TOOLS | {"color": "Color", "undo": "Undo ({}+Z)", "copy": "Copy ({}+C)",
-                 "save": "Save ({}+S or Enter)", "cancel": "Close (Esc)"}
+                 "save": "Save ({}+S or Enter)", "cancel": "Close (Esc)", "record": "Record (Enter)"}
 SIDE = [*TOOLS, "color", "undo"]
 BOTTOM = ["copy", "save", "cancel"]
+RECORD = ["record", "cancel"]  # choosing an area to record
 PANEL, HOVER, TEXT = "#1e1e1e", "#404040", "#ffffff"
 B, PAD, GAP = 32, 5, 10  # button, panel padding, gap from the selection
 COLORS = ["#e53935", "#fb8c00", "#fdd835", "#43a047", "#1e88e5", "#8e24aa", "#000000", "#ffffff"]
@@ -53,6 +54,7 @@ ICONS = {  # polylines on a 32×32 grid
     "copy": [rounded(12.5, 12.5, 23, 23, 2), (19.5, 9.5, 19, 9, *arc(11, 11, 2, 270, 180), 9, 19, 9.5, 19.5)],
     "save": [(16, 8.5, 16, 18.5), (12, 14.8, 16, 18.8, 20, 14.8), (9, 19.5, 9, 23, 23, 23, 23, 19.5)],
     "cancel": [(11, 11, 21, 21), (11, 21, 21, 11)],
+    "record": [arc(16, 16, 7.5, 0, 360), arc(16, 16, 2.5, 0, 360), arc(16, 16, 1, 0, 360)],
 }
 
 
@@ -166,8 +168,10 @@ def place_bars(box, screen, side, bottom, gap):
 
 
 class Editor:
-    def __init__(self, surface, size, screens, u, on_done):
+    def __init__(self, surface, size, screens, u, on_done, record=False):
         self.surface, self.size, self.screens, self.u, self.on_done = surface, size, screens, u, on_done
+        self.record = record  # only an area, without drawing
+        self.bottom = RECORD if record else BOTTOM
         self.raw = None  # the selection can be inverted while dragging, box() puts it in order
         self.tool, self.color = None, COLORS[0]
         self.items = []  # [tool, color, points, text]
@@ -198,13 +202,16 @@ class Editor:
                     * max(0, min(s[3], box[3]) - max(s[1], box[1])))
 
         thin = b + 2 * pad
-        side, bottom = (thin, len(SIDE) * b + 4 * pad), (len(BOTTOM) * b + 2 * pad, thin)
+        side, bottom = (thin, len(SIDE) * b + 4 * pad), (len(self.bottom) * b + 2 * pad, thin)
         (sx, sy), (bx, by) = place_bars(box, max(self.screens, key=overlap), side, bottom, gap)
-        panels = [(sx, sy, sx + side[0], sy + side[1]), (bx, by, bx + bottom[0], by + bottom[1])]
+        panels = [(bx, by, bx + bottom[0], by + bottom[1])]
+        found = {name: (bx + pad + i * b, by + pad) for i, name in enumerate(self.bottom)}
+        if self.record:
+            return panels, found
+        panels.append((sx, sy, sx + side[0], sy + side[1]))
         # color and undo are separated from the tools
-        found = {name: (sx + pad, sy + pad + i * b + (2 * pad if i >= len(TOOLS) else 0))
-                 for i, name in enumerate(SIDE)}
-        found |= {name: (bx + pad + i * b, by + pad) for i, name in enumerate(BOTTOM)}
+        found |= {name: (sx + pad, sy + pad + i * b + (2 * pad if i >= len(TOOLS) else 0))
+                  for i, name in enumerate(SIDE)}
         if self.palette:
             width, y = len(COLORS) * b + 2 * pad, found["color"][1]
             x = sx - gap - width if sx - gap - width >= 0 else sx + thin + gap
@@ -260,7 +267,7 @@ class Editor:
         panels, buttons = self.layout()
         for panel in panels:
             out += self.panel(*panel)
-        if buttons:
+        if "color" in buttons:
             x, y = buttons["color"]
             y -= PAD * u
             out.append(("line", (x + 6 * u, y, x + 26 * u, y), "#ffffff", u, .16))
@@ -399,7 +406,7 @@ class Editor:
             self.items.pop()
         elif name == "all":
             self.raw = [0, 0, *self.size]
-        elif name == "cancel" or (name in ("copy", "save") and self.raw):
+        elif name == "cancel" or (name in ("copy", "save", "record") and self.raw):
             self.on_done(name)
             return
         self.refresh()
@@ -413,12 +420,13 @@ class Editor:
         if self.dragging:
             return
         if command:
-            if keysym.lower() in COMMANDS:
-                self.click(COMMANDS[keysym.lower()])
+            name = COMMANDS.get(keysym.lower())
+            if name and (name in self.bottom or name in ("undo", "all")):
+                self.click(name)
             return
         if not self.typing:
             if keysym in ("Return", "KP_Enter"):
-                self.click("save")
+                self.click("record" if self.record else "save")
             elif keysym == "Escape" and self.palette:
                 self.palette = False
                 self.refresh()
@@ -613,8 +621,9 @@ else:
             return ImageTk.PhotoImage(im)
 
 
-def edit(root, im, origin, size, screens, path=None):
+def edit(root, im, origin, size, screens, path=None, record=False):
     """Shows the frozen screen im. Returns ("save" or "copy", final image), or None if cancelled.
+    With record=True only an area is chosen: returns (x, y, width, height) in pixels of im.
 
     origin and size: overlay position in Tk coordinates, screens: screen rectangles relative to origin,
     path: file with im (needed only on macOS).
@@ -635,7 +644,7 @@ def edit(root, im, origin, size, screens, path=None):
             result.append(action)
             top.destroy()
 
-        editor = Editor(surface, size, screens, 1 if MAC else top.winfo_fpixels("1i") / 96, done)
+        editor = Editor(surface, size, screens, 1 if MAC else top.winfo_fpixels("1i") / 96, done, record)
 
         def move(e):
             editor.move((e.x, e.y))
@@ -664,4 +673,7 @@ def edit(root, im, origin, size, screens, path=None):
             previous.activateWithOptions_(0)
     if result in ([], ["cancel"]):  # [] when the app was closed in the meantime
         return None
+    if record:
+        x0, y0, x1, y1 = (round(v * surface.scale) for v in editor.box())
+        return x0, y0, x1 - x0, y1 - y0
     return result[0], render(im, editor.annotations(), surface.scale, editor.box())

@@ -21,8 +21,10 @@ The interface is available in English and Polish.
 - **Full-screen and area screenshots**, saved directly as lossless WebP or as AVIF. No PNG to convert later.
 - **Draw before you save:** pen, line, arrow, rectangle, highlighter and text, in eight colors, with undo.
   Hide passwords, names or faces under a coarse mosaic. Save the result to a file or copy it to the clipboard.
-- **Screen recording** at 30 fps, lossless by default, compressed in the background after you stop.
+- **Recording of the screen or a selected area** at 30 fps, lossless by default, compressed in the background after you stop.
 - **Sound in recordings:** what the computer plays, your microphone, or both mixed together. No virtual audio driver needed.
+- **Stop button in sight:** on Windows a small window with a blinking red dot, "Recording…" and a stop button stays on top while you
+  record. It does not appear in the recording, and you can drag it by the dot.
 - **Sound-only recording** of the same sources, saved as lossless FLAC.
 - **Drop-to-compress corner:** drag images or videos into the bottom-left corner of the screen and drop them there.
   With more than one monitor, you choose in the settings which one has the corner.
@@ -55,6 +57,8 @@ Microsoft signature, so the system shows a warning the first time you open it.
 2. If a warning appears, click "More info" → "Run anyway".
 3. The icon may be hidden under the `^` arrow next to the clock.
 
+On the first start Dumpy asks where to save files. Click "Use this folder" to keep `Pictures/Dumpy`.
+
 <details>
 <summary><b>macOS still says there is no permission, although the switch is on</b></summary>
 
@@ -82,6 +86,9 @@ the icon's menu, go to the "Shortcuts" tab, click the shortcut and press a new o
 
 <img src="docs/shortcuts.png" width="560" alt="Shortcuts tab">
 
+The large buttons in the settings follow the tab: in "Screenshots" they take a screenshot, in "Recordings" they record
+the screen or a selected area. An area can be recorded only from there, it has no shortcut.
+
 ## Area screenshots
 
 <img src="docs/editor.png" width="440" alt="Editor on macOS"> <img src="docs/windows.png" width="370" alt="Editor on Windows 11">
@@ -96,6 +103,8 @@ to resize it. Pick a tool to draw inside the selection, and click the same tool 
 | Ctrl+Z | undo the last drawing |
 | Ctrl+A | select the whole screen |
 | Esc | finish typing or close the color palette, then leave without saving |
+
+To record an area, select it in the same way and press Enter or the record button. There are no drawing tools then.
 
 ## Formats
 
@@ -211,7 +220,9 @@ Version 1.0 has no updater, so a newer version has to be downloaded by hand.
 ## Limitations
 
 - Recording computer sound needs macOS 13 or newer. Dumpy uses the default speakers and microphone of the system.
-- macOS records only the main screen; Windows records all screens together.
+- macOS records only the main screen, also when you select an area; Windows records all screens together.
+- The window with the stop button needs Windows 10 version 2004 or newer. macOS has none, because it would show up in the
+  recording; stop from the icon in the menu bar or with the shortcut.
 - An area is selected on the screen with the mouse on macOS, and across all screens on Windows.
 - The raw recording stays on disk until the conversion ends. Full-screen 4K animation can take 5–6 GB per minute.
 - Trimming cuts off only the beginning and the end. The window has no playback, and a part from the middle cannot be removed.
@@ -236,6 +247,7 @@ the Python 3.14 installer from python.org.
 | `editor.py` | area selection and drawing |
 | `audio.py` | computer sound and microphone |
 | `corner.py` | panel in the corner of the screen |
+| `overlay.py` | window with the stop button on Windows |
 | `trim.py` | window for trimming videos |
 | `ui.py` | colors, icons and controls shared by all windows |
 | `metadata.py` | removing metadata from images |

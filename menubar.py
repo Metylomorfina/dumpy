@@ -86,10 +86,10 @@ def activate():
     NSApp.activateIgnoringOtherApps_(True)
 
 
-def mouse_screen():
-    """(x, y, width, height) of the screen with the mouse, from the top-left corner of the main screen."""
+def mouse_screen(main=False):
+    """(x, y, width, height) of the screen with the mouse, or of the main one, from the top-left corner of the main screen."""
     screens = NSScreen.screens()
     mouse = NSEvent.mouseLocation()
-    f = next((s for s in screens if NSPointInRect(mouse, s.frame())), screens[0]).frame()
+    f = next((s for s in screens if NSPointInRect(mouse, s.frame()) and not main), screens[0]).frame()
     top = screens[0].frame().size.height - f.origin.y - f.size.height
     return tuple(int(v) for v in (f.origin.x, top, f.size.width, f.size.height))

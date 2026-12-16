@@ -34,6 +34,7 @@ FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 if MAC:
     from menubar import MenuBar, activate, mouse_screen
 else:
+    from overlay import Overlay
     from tray import MenuBar
 NO_WINDOW = 0 if MAC else subprocess.CREATE_NO_WINDOW
 # background conversion runs at low priority so that it does not slow the computer down
@@ -150,11 +151,15 @@ def save_image(im, folder, fmt):
 
 def encode(src, dst, args, inputs=None):
     gpu = "gpu" in args
-    for codec in GPU if gpu else [""]:
-        # only the codec name is replaced, the remaining arguments are the same for every card
-        variant = [part for arg in args for part in (codec.split() if arg == "gpu" else [arg])]
+    # only the codec name is replaced, the remaining arguments are the same for every card
+    attempts = [[part for arg in args for part in (codec.split() if arg == "gpu" else [arg])]
+                for codec in (GPU if gpu else [""])]
+    if "-tiles" in args:  # faster, but the encoder refuses small frames
+        tiles = args.index("-tiles")
+        attempts.append(args[:tiles] + args[tiles + 2:])
+    for attempt in attempts:
         r = subprocess.run(
-            [*NICE, FFMPEG, "-v", "error", "-y", *(inputs or ["-i", src]), "-fps_mode", "passthrough", *variant, dst],
+            [*NICE, FFMPEG, "-v", "error", "-y", *(inputs or ["-i", src]), "-fps_mode", "passthrough", *attempt, dst],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
             creationflags=NO_WINDOW | LOW_PRIORITY)
         if not r.returncode:
@@ -162,7 +167,7 @@ def encode(src, dst, args, inputs=None):
     if r.returncode:
         dst.unlink(missing_ok=True)
         raise RuntimeError(tr("Conversion failed, the original stays: {}").format(src) + "\n" + r.stderr[-500:])
-    (WITHOUT_GPU.add if gpu and codec == GPU[-1] else WITHOUT_GPU.discard)(dst)
+    (WITHOUT_GPU.add if gpu and attempt is attempts[-1] else WITHOUT_GPU.discard)(dst)
 
 
 AUDIO = {".mkv": ["-c:a", "flac", "-sample_fmt", "s16"], ".webm": ["-c:a", "libopus", "-b:a", "192k"],
@@ -370,13 +375,21 @@ def compress_video(src, dst, args):
                       "-fs", str(src.stat().st_size)])
 
 
-def start_recording(raw, log):
+def start_recording(raw, log, area=None):
+    """area: (x, y, width, height) in pixels, or None for everything."""
     # shortcut: macOS records only the main screen, add a choice when someone needs it
     source = (["-f", "avfoundation", "-pixel_format", "bgr0", "-capture_cursor", "1",
                "-framerate", "30", "-i", "Capture screen 0:none"] if MAC else
               ["-f", "gdigrab", "-framerate", "30", "-i", "desktop"])
+    crop = []
+    if area:
+        x, y, width, height = area
+        if MAC:
+            crop = ["-vf", f"crop={width}:{height}:{x}:{y}"]
+        else:
+            source[2:2] = ["-offset_x", str(x), "-offset_y", str(y), "-video_size", f"{width}x{height}"]
     return subprocess.Popen(
-        [FFMPEG, "-v", "error", "-y", "-copyts", *source, "-c:v", "libx264rgb", "-preset", "ultrafast",
+        [FFMPEG, "-v", "error", "-y", "-copyts", *source, *crop, "-c:v", "libx264rgb", "-preset", "ultrafast",
          "-qp", "0", raw],
         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log, creationflags=NO_WINDOW)
 
@@ -390,6 +403,7 @@ class App:
         self.results = queue.Queue()
         self.pending = 0
         self.rec = None
+        self.recordings = False  # the two capture tiles: recordings or screenshots, as in the last opened tab
         self.shooting = False
         self.release = None  # a newer release, if found
         self.updating = False
@@ -410,6 +424,7 @@ class App:
         root.bind("<FocusOut>", lambda e: e.widget is root and self.end_capture())
         root.withdraw()
         ui.setup(root)
+        self.overlay = None if MAC else Overlay(root, self.stop_recording)
         self.build()
         ui.dress(root)
         if MAC:
@@ -424,30 +439,57 @@ class App:
         self.drops = queue.Queue()  # drops arrive outside the Tk loop, tick handles them
         self.corner = Corner(root, lambda *drop: self.drops.put(drop), self.cfg["monitor"])
         self.refresh_monitors()
-        self.content.grid(row=0, column=0)
-        ui.center(root)
-        if not CONFIG.exists():  # first run: show the window, because the icon alone is easy to miss
-            self.save_config()
-            root.deiconify()
+        if CONFIG.exists():
+            self.content.grid(row=0, column=0)
+            ui.center(root)
+        else:
+            self.welcome()
         self.tick()
         if getattr(sys, "frozen", False):
             self.check_daily()
+
+    def welcome(self):
+        """The first run: where files go and where to find the program later."""
+        page = ui.frame(self.root, padx=ui.px(28), pady=ui.px(24))
+        page.grid(row=0, column=0)
+        page.columnconfigure(0, weight=1)
+        ui.label(page, tr("Where should Dumpy save your files?"), bold=True).grid(columnspan=2, sticky="w")
+        ui.label(page, tr("Screenshots and recordings will go to this folder. You can change it later in the General tab."),
+                 ui.MUTED, wraplength=ui.px(400)).grid(columnspan=2, sticky="w", pady=(ui.px(6), ui.px(18)))
+        folder = ui.label(page, self.cfg["folder"], wraplength=ui.px(290))
+        folder.grid(row=2, column=0, sticky="w")
+
+        def change():
+            self.pick_folder()
+            folder["text"] = self.cfg["folder"]
+
+        def accept():
+            self.save_config()
+            page.destroy()
+            self.content.grid(row=0, column=0)
+            ui.center(self.root)
+
+        ui.Button(page, tr("Change…"), change).grid(row=2, column=1, sticky="e", padx=(ui.px(16), 0))
+        ui.label(page, tr("When you close the window, Dumpy keeps running as an icon in the menu bar at the top of the screen.")
+                 if MAC else tr("When you close the window, Dumpy keeps running as an icon next to the clock."),
+                 ui.MUTED, wraplength=ui.px(400)).grid(columnspan=2, sticky="w", pady=ui.px(18))
+        ready = ui.Button(page, tr("Use this folder"), accept, primary=True)
+        ready.grid(columnspan=2, sticky="e")
+        ui.center(self.root)
+        self.root.deiconify()
+        ready.focus_set()
 
     def build(self):
         """Window content and icon menu in the current language; the caller puts the content in the window."""
         self.content = page = ui.frame(self.root, padx=ui.px(16), pady=ui.px(16))
         capture = ui.frame(page)
         capture.grid(sticky="ew")
-        tiles = [ui.Tile(capture, tr(text), command, icon=icon, width=124) for icon, text, command in (
-            ("full", "Full screen", lambda: self.shoot(self.grab_full)),
-            ("region", "Select area", lambda: self.shoot(self.grab_region)),
-            ("record", "Record", self.toggle_recording),
-            ("record_sound", "Record sound", lambda: self.toggle_recording(sound_only=True)))]
-        for i, tile in enumerate(tiles):
+        self.tiles = [ui.Tile(capture, "", command, icon=icon, width=168) for icon, command in (
+            ("full", self.capture_full), ("region", self.capture_region),
+            ("record_sound", lambda: self.toggle_recording(sound_only=True)))]
+        for i, tile in enumerate(self.tiles):
             capture.columnconfigure(i, weight=1)
             tile.grid(row=0, column=i, padx=(0 if i == 0 else ui.px(8), 0), sticky="ew")
-        self.rec_button = tiles.pop(2)
-        self.buttons = tiles  # disabled while recording
 
         bar = ui.tab_bar(page)
         bar.grid(sticky="ew", pady=ui.px(14))
@@ -522,6 +564,31 @@ class App:
         self.end_capture()
         for name, tab in self.tabs.items():
             tab.grid() if name == self.tab.get() else tab.grid_remove()
+        if self.tab.get() in ("Screenshots", "Recordings"):  # the other tabs do not change what the tiles do
+            self.recordings = self.tab.get() == "Recordings"
+        self.refresh_tiles()
+
+    def refresh_tiles(self):
+        full, region, sound = self.tiles
+        full.icon = "stop" if self.rec else "record" if self.recordings else "full"
+        full.text = (tr("Stop recording") if self.rec else tr("Record screen") if self.recordings
+                     else tr("Full-screen screenshot"))
+        region.text = tr("Record area") if self.recordings else tr("Area screenshot")
+        sound.text = tr("Record sound")
+        for control in (region, sound, *self.language_tabs):
+            control.state(["disabled" if self.rec else "!disabled"])
+
+    def capture_full(self):
+        if self.rec or self.recordings:
+            self.toggle_recording()
+        else:
+            self.shoot(self.grab_full)
+
+    def capture_region(self):
+        if self.recordings:
+            self.record_region()
+        else:
+            self.shoot(self.grab_region)
 
     def format_list(self, f, key, options, columns):
         """Format picker; the columns come from the name: "name: size, loss, time"."""
@@ -573,14 +640,14 @@ class App:
         if not getattr(sys, "frozen", False):  # when run from source there is nothing to put into autostart
             switch.state(["disabled"])
         language = tk.StringVar(value=lang.current)
+        self.language_tabs = []  # disabled while recording, because rebuilding would lose its state in the menu
 
         def languages(line):
             bar = ui.tab_bar(line)
             for i, (code, name) in enumerate(lang.LANGUAGES.items()):
-                # the capture button and the menu show "Stop" while recording, so no rebuilding then
                 tab = ui.Tab(bar, name, language, code, lambda: self.root.after_idle(self.set_language, language.get()))
                 tab.grid(row=0, column=i)
-                self.buttons.append(tab)
+                self.language_tabs.append(tab)
             return bar
 
         row(tr("Language"), languages)
@@ -839,20 +906,24 @@ class App:
     def grab_full(self):
         return ImageGrab.grab(all_screens=not MAC)
 
-    def grab_region(self):
+    def select_region(self, record=False):
+        """What editor.edit returns; on Windows the area to record is moved to the coordinates of the whole desktop."""
         with tempfile.TemporaryDirectory() as d:
             if MAC:
                 png = Path(d) / "s.png"
-                x, y, *size = mouse_screen()
+                x, y, *size = mouse_screen(main=record)  # recordings show only the main screen
                 subprocess.run(["screencapture", "-x", "-R", f"{x},{y},{size[0]},{size[1]}", png])
                 with Image.open(png) as im:
                     im.load()
-                result = editor.edit(self.root, im, (x, y), size, [(0, 0, *size)], png)
-            else:
-                import ctypes
-                x, y, *size = (ctypes.windll.user32.GetSystemMetrics(i) for i in (76, 77, 78, 79))
-                screens = [(a - x, b - y, c - x, e - y) for _, (a, b, c, e) in system.monitors()]
-                result = editor.edit(self.root, ImageGrab.grab(all_screens=True), (x, y), size, screens)
+                return editor.edit(self.root, im, (x, y), size, [(0, 0, *size)], png, record)
+            import ctypes
+            x, y, *size = (ctypes.windll.user32.GetSystemMetrics(i) for i in (76, 77, 78, 79))
+            screens = [(a - x, b - y, c - x, e - y) for _, (a, b, c, e) in system.monitors()]
+            result = editor.edit(self.root, ImageGrab.grab(all_screens=True), (x, y), size, screens, record=record)
+            return (x + result[0], y + result[1], *result[2:]) if record and result else result
+
+    def grab_region(self):
+        result = self.select_region()
         if not result:
             return None
         action, im = result
@@ -868,7 +939,28 @@ class App:
         return im
 
     # --- recording ---
-    def toggle_recording(self, force_lossless=False, sound_only=False):
+    def record_region(self):
+        if self.rec or self.shooting:
+            return
+        self.shooting = True
+        self.hide_window()
+        self.corner.hide()
+        self.root.after(300, self.record_region_hidden)  # time for the window to disappear
+
+    def record_region_hidden(self):
+        area = None
+        try:
+            area = self.select_region(record=True)
+        except Exception as e:
+            self.error(tr("Could not start recording: {}").format(e))
+        finally:
+            self.shooting = False
+        if area:
+            self.toggle_recording(area=area)
+        else:
+            self.root.deiconify()
+
+    def toggle_recording(self, force_lossless=False, sound_only=False, area=None):
         if self.rec:
             self.stop_recording()
             return
@@ -881,27 +973,25 @@ class App:
             raw = new_path(self.cfg["folder"], ".raw.mkv")
             log = tempfile.TemporaryFile()
             tracks = audio.start(self.cfg["system_audio"], self.cfg["microphone"], raw)
-            self.rec = (None if sound_only else start_recording(raw, log), raw, log, tracks)
+            self.rec = (None if sound_only else start_recording(raw, log, area), raw, log, tracks)
         except OSError as e:
             self.error(tr("Could not start recording: {}").format(e))
             return
         SAVING.add(raw.name.removesuffix("raw.mkv"))
         self.rec_lossless = force_lossless
-        self.rec_button.icon = "stop"
-        self.rec_button.text = tr("Stop")
+        self.refresh_tiles()
         self.status["text"] = tr("Recording…")
-        for b in self.buttons:
-            b.state(["disabled"])
         self.hide_window()
         self.corner.hide()
         self.menubar.set_recording(True)
+        if self.overlay:
+            self.overlay.show()
 
     def stop_recording(self):
         rec, self.rec = self.rec, None
-        self.rec_button.icon = "record"
-        self.rec_button.text = tr("Record")
-        for b in self.buttons:
-            b.state(["!disabled"])
+        self.refresh_tiles()
+        if self.overlay:
+            self.overlay.hide()
         self.menubar.set_recording(False)
         fmt = lossless(VIDEO, self.cfg["video"]) if self.rec_lossless else self.cfg["video"]
         self.submit(self.save_recording, rec, fmt)

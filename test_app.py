@@ -33,6 +33,11 @@ with tempfile.TemporaryDirectory() as d:
         assert not raw.exists() and out.stat().st_size
         assert frames_hash(out) == before or "lossless" not in fmt, fmt
 
+    for fmt in app.VIDEO:  # a tiny recorded area
+        subprocess.run([app.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=33x17:d=0.5",
+                        "-c:v", "libx264rgb", "-qp", "0", raw], check=True)
+        assert app.convert_video(raw, fmt).stat().st_size, fmt
+
     raw.write_bytes(b"damaged")
     try:
         app.convert_video(raw, fmt)

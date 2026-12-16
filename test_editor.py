@@ -55,6 +55,21 @@ stroke(e, (W, H), (300, 300))
 stroke(e, (300, 300), (W - 1, H - 1))
 assert e.box() == (0, 0, W, H), "the mouse only reaches size - 1"
 
+# choosing an area to record: only two buttons and no drawing
+e = editor.Editor(Surface(), (W, H), [(0, 0, W, H)], 1, done.append, record=True)
+e.key("Return", "\r", False)
+assert not done
+stroke(e, (200, 100), (500, 400))
+assert list(e.buttons()) == ["record", "cancel"] and len(e.layout()[0]) == 1
+e.key("c", "", True)
+e.key("s", "", True)
+assert not done, "there is no image to copy or save"
+e.key("Return", "\r", False)
+assert done.pop() == "record"
+x, y = e.buttons()["cancel"]
+stroke(e, (x + 5, y + 5))
+assert done.pop() == "cancel"
+
 # drawing with the buttons, as with a mouse
 e = new()
 for i, tool in enumerate(editor.TOOLS):
