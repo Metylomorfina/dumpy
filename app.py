@@ -129,9 +129,9 @@ def save_image(im, folder, fmt):
     return dst
 
 
-def encode(src, dst, args, more_inputs=()):
+def encode(src, dst, args, inputs=None):
     r = subprocess.run(
-        [*NICE, FFMPEG, "-v", "error", "-y", "-i", src, *more_inputs, "-fps_mode", "passthrough", *args, dst],
+        [*NICE, FFMPEG, "-v", "error", "-y", *(inputs or ["-i", src]), "-fps_mode", "passthrough", *args, dst],
         stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
         creationflags=NO_WINDOW | LOW_PRIORITY)
     if r.returncode:
@@ -143,38 +143,77 @@ AUDIO = {".mkv": ["-c:a", "flac", "-sample_fmt", "s16"], ".webm": ["-c:a", "libo
          ".mp4": ["-c:a", "aac", "-b:a", "256k"]}
 
 
-def mix_audio(raw, tracks):
-    """FFmpeg (inputs, arguments) that add the tracks, synchronized with the picture and mixed into one."""
-    # time of the first frame; "start" in the file info can be missing when frames are large
+def first_frame_time(raw):
+    # "start" in the file info can be missing when frames are large
     first = subprocess.run([FFMPEG, "-v", "error", "-copyts", "-i", raw, "-map", "0:v", "-frames:v", "1", "-c", "copy",
                             "-f", "framecrc", "-"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                            errors="replace", creationflags=NO_WINDOW).stdout
     scale = re.search(r"#tb 0: (\d+)/(\d+)", first)
-    begin = int(first.splitlines()[-1].split(",")[2]) * int(scale[1]) / int(scale[2])
+    return int(first.splitlines()[-1].split(",")[2]) * int(scale[1]) / int(scale[2])
+
+
+def mix_audio(tracks, begin, first_input, end=""):
+    """FFmpeg (inputs, arguments) that mix the tracks into one, starting at the time begin."""
     inputs, filters = [], []
-    for i, track in enumerate(tracks, 1):
+    for i, track in enumerate(tracks, first_input):
         inputs += ["-ignore_length", "1", "-i", track.path]
         skip = min(begin - track.start, begin - track.wall_start, key=abs)  # the clocks are years apart
         filters.append(f"[{i}:a]" + (f"atrim=start={skip:.6f},asetpts=PTS-STARTPTS" if skip > 0 else
                                      f"adelay=delays={-skip * 1000:.3f}:all=1") + f"[a{i}]")
-    mix = "".join(f"[a{i}]" for i in range(1, len(tracks) + 1))
-    # limiter only for two sources, because only their sum can exceed the range; with apad the video is always
-    # the shortest stream, so sound never cuts it; FLAC fails if the first block has fewer than 16 samples
+    mix = "".join(f"[a{i}]" for i in range(first_input, first_input + len(tracks)))
+    # limiter only for two sources, because only their sum can exceed the range;
+    # FLAC fails if the first block has fewer than 16 samples
     filters.append(mix + (f"amix=inputs={len(tracks)}:normalize=0,alimiter=limit=0.97:level=0" if len(tracks) > 1
-                          else "anull") + ",apad,asetnsamples=4096[a]")
-    return inputs, ["-filter_complex", ";".join(filters), "-map", "0:v", "-map", "[a]", "-shortest"]
+                          else "anull") + end + ",asetnsamples=4096:p=0[a]")
+    return inputs, ["-filter_complex", ";".join(filters), "-map", "[a]"]
 
 
 def convert_video(raw, fmt, tracks=()):
     """Deletes the raw recording and sound only after a successful conversion."""
     ext, args = VIDEO[fmt]
     dst = raw.with_name(raw.name.removesuffix(".raw.mkv") + ext)
-    inputs, mix = mix_audio(raw, tracks) if tracks else ([], [])
-    encode(raw, dst, ["-vf", "setpts=PTS-STARTPTS", *mix, *args.split(), *(AUDIO[ext] if tracks else [])], inputs)
+    inputs, sound = [], []
+    if tracks:
+        # with apad the video is always the shortest stream, so sound never cuts it
+        inputs, mix = mix_audio(tracks, first_frame_time(raw), 1, ",apad")
+        sound = [*mix, "-map", "0:v", "-shortest", *AUDIO[ext]]
+    encode(raw, dst, ["-vf", "setpts=PTS-STARTPTS", *args.split(), *sound], ["-i", raw, *inputs])
     raw.unlink()
     for track in tracks:
         track.path.unlink()
     return dst
+
+
+def convert_audio(raw, tracks):
+    """A recording of sound alone. Deletes the raw sound only after a successful conversion."""
+    dst = raw.with_name(raw.name.removesuffix(".raw.mkv") + ".flac")
+    inputs, mix = mix_audio(tracks, tracks[0].start, 0)
+    encode(tracks[0].path, dst, [*mix, *AUDIO[".mkv"]], inputs)
+    for track in tracks:
+        track.path.unlink()
+    return dst
+
+
+# files that can hold the sound as it is; other codecs go to .mka, and uncompressed sound is packed into FLAC
+SOUND_FILES = {"aac": ".m4a", "alac": ".m4a", "mp3": ".mp3", "opus": ".opus", "vorbis": ".ogg", "flac": ".flac"}
+
+
+def extract_sound(src, folder):
+    """Saves the first sound track of a dropped file without encoding it again. Returns a summary."""
+    if not src.is_file():
+        raise RuntimeError(tr("This is not a file: {}").format(src))
+    codec = re.search(r"Stream #0:\d+.*?: Audio: (\w+)", file_info(src))
+    if not codec:
+        raise RuntimeError(tr("{}: there is no sound in this file").format(src.name))
+    raw = codec[1].startswith("pcm_")
+    dst = reserve_path(folder, src.stem, ".flac" if raw else SOUND_FILES.get(codec[1], ".mka"))
+    encode(src, dst, ["-map", "0:a:0", "-c:a", "flac" if raw else "copy"])
+    return f"{dst.name}: {dst.stat().st_size / 1e6:.2f} MB"
+
+
+def file_info(src):
+    return subprocess.run([FFMPEG, "-hide_banner", "-i", src], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          errors="replace", creationflags=NO_WINDOW).stderr
 
 
 def compress_file(src, folder, image_fmt, video_fmt):
@@ -229,9 +268,7 @@ def compress_image(src, dst, options):
 
 
 def compress_video(src, dst, args):
-    info = subprocess.run([FFMPEG, "-hide_banner", "-i", src], stdin=subprocess.DEVNULL, capture_output=True,
-                          text=True, errors="replace", creationflags=NO_WINDOW).stderr
-    if not re.search(r"Video: [^\n]*?, (gbr|rgb|bgr|argb|abgr|pal8)", info):
+    if not re.search(r"Video: [^\n]*?, (gbr|rgb|bgr|argb|abgr|pal8)", file_info(src)):
         # ordinary videos are YUV, converting to RGB would change the pixels
         args = args.replace("libx264rgb", "libx264").replace("-pix_fmt gbrp ", "")
     audio = ["-c:a", "libopus", "-b:a", "192k"] if dst.suffix == ".webm" else ["-c:a", "copy"]
@@ -267,7 +304,7 @@ class App:
         self.clicks = clicks  # menu and hotkeys, handled by tick
         self.actions = {
             "full": lambda: self.shoot(self.grab_full), "region": lambda: self.shoot(self.grab_region),
-            "record": self.toggle_recording,
+            "record": self.toggle_recording, "record_sound": lambda: self.toggle_recording(sound_only=True),
             "full_lossless": lambda: self.shoot(self.grab_full, True),
             "region_lossless": lambda: self.shoot(self.grab_region, True),
             "record_lossless": lambda: self.toggle_recording(True), "settings": self.show_window,
@@ -293,7 +330,7 @@ class App:
             self.status["text"] = tr("Shortcuts used by another program: {}").format(", ".join(
                 self.cfg["hotkeys"][k] for k in taken))
         self.drops = queue.Queue()  # drops arrive outside the Tk loop, tick handles them
-        self.corner = Corner(root, self.drops.put)
+        self.corner = Corner(root, lambda *drop: self.drops.put(drop))
         self.tick()
         if getattr(sys, "frozen", False):
             self.check_daily()
@@ -311,11 +348,12 @@ class App:
         self.buttons = [
             ttk.Button(capture, text=tr("Full screen"), command=lambda: self.shoot(self.grab_full)),
             ttk.Button(capture, text=tr("Select area"), command=lambda: self.shoot(self.grab_region)),
+            ttk.Button(capture, text=tr("Record sound"), command=lambda: self.toggle_recording(sound_only=True)),
         ]
         self.rec_button = ttk.Button(capture, text=tr("Record"), command=self.toggle_recording)
-        for i, b in enumerate([*self.buttons, self.rec_button]):
+        for i, b in enumerate([*self.buttons[:2], self.rec_button, self.buttons[2]]):
             capture.columnconfigure(i, weight=1, uniform="capture")
-            b.grid(row=0, column=i, padx=(3 * i, 6 - 3 * i), sticky="ew")  # equal widths and even edges
+            b.grid(row=0, column=i, padx=(2 * i, 6 - 2 * i), sticky="ew")  # equal widths and even edges
         self.format_table(f, 1, "image", tr("Screenshots"), IMAGE, (tr("vs. PNG"), tr("quality loss")))
         self.format_table(f, 10, "video", tr("Recordings"), VIDEO,
                           (tr("vs. raw"), tr("quality loss"), tr("encoding time")))
@@ -409,6 +447,7 @@ class App:
                 label.bind("<Button-1>", lambda e, o=option: (choice.set(o), self.set_config(key, o)))
 
     HOTKEY_ACTIONS = {"full": "Full-screen screenshot", "region": "Area screenshot", "record": "Record screen",
+                      "record_sound": "Record sound only",
                       "full_lossless": "Full-screen screenshot, lossless", "region_lossless": "Area screenshot, lossless",
                       "record_lossless": "Record screen, lossless"}
 
@@ -418,7 +457,7 @@ class App:
         self.hotkey_buttons = {}
         f.columnconfigure(0, weight=1)
         for row, (key, title) in enumerate(self.HOTKEY_ACTIONS.items()):
-            gap = (18 if row == 3 else 4, 4)  # space before the "lossless" group
+            gap = (18 if key == "full_lossless" else 4, 4)  # space before the "lossless" group
             ttk.Label(f, text=tr(title)).grid(row=row, column=0, sticky="w", padx=(0, 24), pady=gap)
             b = ttk.Button(f, text=self.cfg["hotkeys"][key], width=20, command=lambda k=key: self.start_capture(k))
             b.grid(row=row, column=1, pady=gap, sticky="e")
@@ -585,17 +624,24 @@ class App:
                     self.corner.message(self.status["text"])
             if self.pending:
                 self.status["text"] += tr("  (saving more…)")
-        if self.rec and self.rec[0].poll() is not None:  # ffmpeg died on its own
-            self.stop_recording()
+        if self.rec:
+            proc, _, _, tracks = self.rec
+            # ffmpeg died on its own, or no source works and there is nothing else to record
+            if proc.poll() is not None if proc else all(t.error and not t.recorded for t in tracks):
+                self.stop_recording()
         if not self.update_results.empty():
             self.updating = False
             handle, value = self.update_results.get()
             self.root.after_idle(handle, value)
         while not self.drops.empty():
-            paths = self.drops.get()
+            paths, extract = self.drops.get()
             for path in paths:
-                self.submit(compress_file, Path(path), self.cfg["folder"], self.cfg["image"], self.cfg["video"])
-            self.corner.message(tr("Compressing, files: {}").format(len(paths)))
+                if extract:
+                    self.submit(extract_sound, Path(path), self.cfg["folder"])
+                else:
+                    self.submit(compress_file, Path(path), self.cfg["folder"], self.cfg["image"], self.cfg["video"])
+            self.corner.message(
+                (tr("Extracting sound, files: {}") if extract else tr("Compressing, files: {}")).format(len(paths)))
         if not self.shooting:  # selecting an area is not dragging a file into the corner
             self.corner.tick()
         self.root.after(100, self.tick)
@@ -658,17 +704,20 @@ class App:
         return im
 
     # --- recording ---
-    def toggle_recording(self, force_lossless=False):
+    def toggle_recording(self, force_lossless=False, sound_only=False):
         if self.rec:
             self.stop_recording()
             return
         if self.shooting:
             return
+        if sound_only and not (self.cfg["system_audio"] and audio.SYSTEM_AUDIO or self.cfg["microphone"]):
+            self.error(tr("Turn on computer sound or the microphone in the settings first."))
+            return
         try:
             raw = new_path(self.cfg["folder"], ".raw.mkv")
             log = tempfile.TemporaryFile()
             tracks = audio.start(self.cfg["system_audio"], self.cfg["microphone"], raw)
-            self.rec = (start_recording(raw, log), raw, log, tracks)
+            self.rec = (None if sound_only else start_recording(raw, log), raw, log, tracks)
         except OSError as e:
             self.error(tr("Could not start recording: {}").format(e))
             return
@@ -698,22 +747,28 @@ class App:
 
 
 def finish_recording(proc, raw, log, tracks, fmt):
-    try:
-        proc.communicate(b"q")  # "q" closes the file properly, kill could damage it
-    except OSError:
-        proc.wait()
+    """proc is None for a recording of sound alone."""
+    if proc:
+        try:
+            proc.communicate(b"q")  # "q" closes the file properly, kill could damage it
+        except OSError:
+            proc.wait()
     for track in tracks:
         track.close()
     with log:
         log.seek(0)
         error = log.read().decode(errors="replace")[-500:]
-    if not raw.exists() or not raw.stat().st_size:
+    if proc and (not raw.exists() or not raw.stat().st_size):
         for path in (raw, *(track.path for track in tracks)):
             path.unlink(missing_ok=True)
         raise RuntimeError(tr("Recording did not start (check the screen recording permission).") + "\n" + error)
     problems = ", ".join(dict.fromkeys(track.error for track in tracks if track.error))
     working = [track for track in tracks if track.recorded]
-    dst = convert_video(raw, fmt, working)
+    if not proc and not working:
+        for track in tracks:
+            track.path.unlink(missing_ok=True)
+        raise RuntimeError(tr("No sound was recorded.") + (f" ({problems})" if problems else ""))
+    dst = convert_video(raw, fmt, working) if proc else convert_audio(raw, working)
     for track in tracks:
         track.path.unlink(missing_ok=True)
     if problems:

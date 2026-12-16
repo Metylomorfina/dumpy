@@ -50,6 +50,7 @@ with tempfile.TemporaryDirectory() as d:
                         "-c:v", "libx264rgb", "-qp", "0", "-output_ts_offset", f"{video - 2:.3f}", raw], check=True)
         early, late = Track(d / "a.wav"), Track(d / "b.wav")
         for t, ago in ((early, 2.7), (late, 1.5)):  # one source starts before the video, the other after
+            ago += t.start - now  # starting FFmpeg above can take a second on a slow computer
             t.start -= ago
             t.wall_start -= ago
         beep(early, now - 1.75)  # 0.25 s into the video, with a gap without data before it
@@ -68,7 +69,8 @@ with tempfile.TemporaryDirectory() as d:
             elif abs(v) > .1:
                 starts[-1][1] = i
         assert len(starts) == 2 and all(abs(s[0] / RATE - t) < .03 for s, t in zip(starts, (.25, 1))), (fmt, starts)
-        assert max(map(abs, sound)) <= 1.01 and abs(len(sound) / RATE - 2) < .1, (fmt, len(sound) / RATE)
+        # -shortest may leave a few blocks of silence (85 ms each) after the picture, depending on FFmpeg's threads
+        assert max(map(abs, sound)) <= 1.01 and -.1 < len(sound) / RATE - 2 < .5, (fmt, len(sound) / RATE)
         out.unlink()
 
     # a tiny first block of samples after trimming: FLAC used to refuse it
@@ -83,6 +85,30 @@ with tempfile.TemporaryDirectory() as d:
         copy.write_bytes(raw.read_bytes())
         app.convert_video(copy, next(iter(app.VIDEO)), [t]).unlink()
     raw.unlink()
+
+    # sound alone: both sources in one file, full length, sources deleted
+    first, second = Track(d / "a.wav"), Track(d / "b.wav")
+    for t in (first, second):
+        t.start -= 2
+    beep(first, first.start + .5)
+    beep(second, first.start + 1.5)
+    before = time.perf_counter() - first.start
+    out = app.finish_recording(None, d / "x.raw.mkv", tempfile.TemporaryFile(), [first, second], None)
+    assert sorted(d.iterdir()) == [out] and out.suffix == ".flac"
+    sound = decode(out)
+    assert abs(len(sound) / RATE - before) < .1
+    for at in (.5, 1.5):
+        assert max(map(abs, sound[int(at * RATE):int((at + .1) * RATE)])) > .25
+        assert max(map(abs, sound[int((at + .2) * RATE):int((at + .4) * RATE)])) < .01
+    out.unlink()
+    broken = Track(d / "a.wav")
+    broken.error = "no microphone"
+    try:
+        app.finish_recording(None, d / "x.raw.mkv", tempfile.TemporaryFile(), [broken], None)
+    except RuntimeError as e:
+        assert "no microphone" in str(e) and not list(d.iterdir())
+    else:
+        raise AssertionError("nothing recorded")
 
     t = Track(d / "clock.wav")
     for i in range(300):  # a device running 2% fast: sound must not drift away from the picture

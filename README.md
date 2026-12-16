@@ -23,8 +23,10 @@ The interface is available in English and Polish.
   Save the result to a file or copy it to the clipboard.
 - **Screen recording** at 30 fps, lossless by default, compressed in the background after you stop.
 - **Sound in recordings:** what the computer plays, your microphone, or both mixed together. No virtual audio driver needed.
+- **Sound-only recording** of the same sources, saved as lossless FLAC.
 - **Drop-to-compress corner:** drag images or videos into the bottom-left corner of the screen and drop them there.
   Dumpy writes a smaller copy and keeps the original. HEIC photos from an iPhone work too.
+- **Extract sound from a video:** drop it on the upper half of the same panel.
 - **Know the cost before you choose:** every format shows its expected size, quality loss and encoding time.
 - **Global shortcuts** that work in any program and can be changed. A separate set always captures without loss,
   whatever format you picked.
@@ -66,6 +68,7 @@ the "−" button, or run the command below in Terminal, then allow it again.
 | Ctrl+Shift+3 | full-screen screenshot |
 | Ctrl+Shift+4 | area screenshot |
 | Ctrl+Shift+5 | start and stop recording |
+| Ctrl+Shift+9 | start and stop recording sound only |
 | Ctrl+Shift+6 | full-screen screenshot, always lossless |
 | Ctrl+Shift+7 | area screenshot, always lossless |
 | Ctrl+Shift+8 | start and stop recording, always lossless |
@@ -136,7 +139,15 @@ installed. Every piece of sound and every video frame carries a timestamp from t
 converts the recording. Gaps are filled with silence, so sound and picture do not drift apart. If a source fails, for example
 because there is no microphone, the video is still saved and a message says what is missing.
 
-**Drop-to-compress corner.** Files dropped in the corner are converted to the formats chosen in the settings.
+**Sound-only recordings** use the sources switched on in the settings and mix them into one FLAC file. Until you stop,
+the raw sound takes about 1.4 GB per hour for each source.
+
+**Extracting sound.** Dumpy copies the first sound track out of the video without encoding it again, so nothing is lost and
+it takes a moment. The file type depends on what is inside: usually M4A, MP3, Opus or FLAC, and MKA for rarer formats.
+Uncompressed sound is packed into FLAC.
+
+**Drop-to-compress corner.** Files dropped in the corner, on the lower half of the panel, are converted to the formats
+chosen in the settings.
 
 - The original always stays, and existing files are never overwritten.
 - If the result would be larger, it is thrown away. HEIC is the exception, because people often convert it just to be

@@ -63,7 +63,7 @@ class MenuBar:
     def set_recording(self, on):
         self.status.button().setImage_(self.stop if on else self.logo)
         self.items["record"].setTitle_(tr("Stop recording") if on else tr("Record screen"))
-        for key in ("full", "region", "full_lossless", "region_lossless", "record_lossless"):
+        for key in ("full", "region", "record_sound", "full_lossless", "region_lossless", "record_lossless"):
             self.items[key].setEnabled_(not on)
 
     def set_title(self, key, title):

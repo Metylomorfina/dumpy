@@ -11,6 +11,7 @@ PL = {
     "Full screen": "Cały ekran",
     "Select area": "Zaznacz obszar",
     "Record": "Nagrywaj",
+    "Record sound": "Nagraj dźwięk",
     "Stop": "Stop",
     "Screenshots": "Zrzuty",
     "Recordings": "Nagrania",
@@ -38,6 +39,7 @@ PL = {
     "Full-screen screenshot": "Zrzut całego ekranu",
     "Area screenshot": "Zrzut obszaru",
     "Record screen": "Nagrywaj ekran",
+    "Record sound only": "Nagrywaj sam dźwięk",
     "Full-screen screenshot, lossless": "Zrzut całego ekranu bez strat",
     "Area screenshot, lossless": "Zrzut obszaru bez strat",
     "Record screen, lossless": "Nagrywaj ekran bez strat",
@@ -67,7 +69,9 @@ PL = {
     "Save ({}+S or Enter)": "Zapisz ({}+S lub Enter)",
     "Close (Esc)": "Zamknij (Esc)",
     # messages
-    "Drop here\nto compress": "Upuść tutaj,\naby skompresować",
+    "Compress": "Kompresuj",
+    "Extract sound": "Wyciągnij dźwięk",
+    "Extracting sound, files: {}": "Wyciągam dźwięk, plików: {}",
     "Saving…": "Zapisuję…",
     "  (saving more…)": "  (zapisuję kolejne…)",
     "Saving failed": "Błąd zapisu",
@@ -84,6 +88,10 @@ PL = {
     "Downloading Dumpy {}…": "Pobieram Dumpy {}…",
     # errors
     "Conversion failed, the original stays: {}": "Konwersja nie powiodła się, oryginał zostaje: {}",
+    "{}: there is no sound in this file": "{}: w tym pliku nie ma dźwięku",
+    "Turn on computer sound or the microphone in the settings first.":
+        "Najpierw włącz w ustawieniach dźwięk z komputera lub mikrofon.",
+    "No sound was recorded.": "Nic się nie nagrało.",
     "This is not a file: {}": "To nie jest plik: {}",
     "{}: a 16-bit, CMYK or multi-page image would lose data, skipping":
         "{}: obraz 16-bitowy, CMYK lub wielostronicowy straciłby dane, pomijam",

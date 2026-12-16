@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory() as d:
     old = {"full": "Ctrl+Shift+6", "region": "Ctrl+Shift+4", "record": "Ctrl+Shift+5"}
     app.CONFIG.write_text(app.json.dumps({"hotkeys": old}), "utf-8")
     merged = app.load_config()["hotkeys"]
-    assert merged | old == merged and len(set(merged.values())) == 6, merged
+    assert merged | old == merged and len(set(merged.values())) == 7, merged
     assert app.lossless(app.IMAGE, list(app.IMAGE)[1]) == list(app.IMAGE)[0]
     assert app.lossless(app.VIDEO, list(app.VIDEO)[2]) == list(app.VIDEO)[2]
     for saved, expected in (("Alt+Ctrl+Q" if not app.MAC else "Cmd+Ctrl+Q", None), ("Shift+Q", "Ctrl+Shift+3"),
@@ -118,6 +118,34 @@ with tempfile.TemporaryDirectory() as d:
             dst = out / (pix_fmt + ext)
             assert frames_hash(dst, pix_fmt) == frames_hash(src, pix_fmt), (pix_fmt, fmt)
             assert b"Audio" in subprocess.run([app.FFMPEG, "-i", dst], capture_output=True).stderr
+
+    # sound from a video: the same samples, without encoding again
+    for codec, ext, options in (("aac", ".m4a", []), ("libmp3lame", ".mp3", []), ("libopus", ".opus", []),
+                                ("flac", ".flac", []), ("pcm_s16le", ".flac", []), ("ac3", ".mka", [])):
+        src = d / f"sound {codec}.mkv"
+        subprocess.run([app.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=64x64:d=2", "-f", "lavfi",
+                        "-i", "sine=d=2:r=48000", "-c:v", "libx264", "-c:a", codec, src], check=True)
+        assert app.extract_sound(src, out).startswith(f"sound {codec}{ext}: ")
+        dst = out / f"sound {codec}{ext}"
+        info = app.file_info(dst)
+        assert "Audio: " in info and "Video: " not in info, info
+        if codec != "pcm_s16le":
+            packets = [subprocess.check_output([app.FFMPEG, "-v", "error", "-i", f, "-map", "0:a", "-c", "copy", "-f",
+                                                "streamhash", "-"]) for f in (src, dst)]
+            assert packets[0] == packets[1], codec
+        else:
+            samples = [subprocess.check_output([app.FFMPEG, "-v", "error", "-i", f, "-map", "0:a", "-f", "s16le", "-"])
+                       for f in (src, dst)]
+            assert samples[0] == samples[1]
+    before = sorted(out.iterdir())
+    subprocess.run([app.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x64:d=1", d / "silent.mp4"], check=True)
+    for bad in ("silent.mp4", "a.png", "missing.mp4"):
+        try:
+            app.extract_sound(d / bad, out)
+        except RuntimeError:
+            assert sorted(out.iterdir()) == before
+        else:
+            raise AssertionError(bad)
 
     for ext in (".mp4", ".mov"):  # already compressed with loss: a lossless result would be larger
         src = d / ("film" + ext)

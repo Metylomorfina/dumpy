@@ -13,6 +13,7 @@ from lang import tr
 MAC = sys.platform == "darwin"
 # like the system's ⌘⇧3/4/5 on a Mac, but with Ctrl
 DEFAULT_HOTKEYS = {"full": "Ctrl+Shift+3", "region": "Ctrl+Shift+4", "record": "Ctrl+Shift+5",
+                   "record_sound": "Ctrl+Shift+9",
                    "full_lossless": "Ctrl+Shift+6", "region_lossless": "Ctrl+Shift+7",
                    "record_lossless": "Ctrl+Shift+8"}
 
