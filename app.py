@@ -17,6 +17,7 @@ import pillow_heif
 from PIL import Image, ImageGrab
 
 import audio
+import batch
 import editor
 import lang
 import metadata
@@ -310,8 +311,9 @@ def remove_metadata(src, folder):
     return tr("{}: saved without metadata").format(dst.name)
 
 
-def compress_file(src, folder, image_fmt, video_fmt):
-    """Compresses a dropped file into the folder and never touches the original. Returns a summary."""
+def compress_file_result(src, folder, image_fmt, video_fmt):
+    """Compresses a file into the folder and never touches the original.
+    Returns (outcome, summary, before_bytes, after_bytes) where outcome is 'compressed' or 'skipped'."""
     check_dropped(src)
     is_video = src.suffix.lower() in VIDEO_FILES
     ext, options = VIDEO[video_fmt] if is_video else IMAGE[image_fmt]
@@ -332,8 +334,14 @@ def compress_file(src, folder, image_fmt, video_fmt):
         raise
     if after >= before and not heic:  # HEIC is also converted for compatibility, not only for size
         dst.unlink()
-        return tr("{}: would be larger in this format, keeping the original").format(src.name)
-    return f"{dst.name}: {before / 1e6:.2f} → {after / 1e6:.2f} MB ({100 * after / before - 100:+.0f}%{note})".replace("(-", "(−")
+        return "skipped", tr("{}: would be larger in this format, keeping the original").format(src.name), before, before
+    summary = f"{dst.name}: {before / 1e6:.2f} → {after / 1e6:.2f} MB ({100 * after / before - 100:+.0f}%{note})".replace("(-", "(−")
+    return "compressed", summary, before, after
+
+
+def compress_file(src, folder, image_fmt, video_fmt):
+    """Compresses a dropped file into the folder and never touches the original. Returns a summary."""
+    return compress_file_result(src, folder, image_fmt, video_fmt)[1]
 
 
 def reserve_path(folder, stem, ext):
@@ -407,6 +415,7 @@ class App:
         self.shooting = False
         self.release = None  # a newer release, if found
         self.updating = False
+        self.batch_window = None
         self.update_results = queue.Queue()
         self.clicks = clicks  # menu and hotkeys, handled by tick
         self.actions = {
@@ -416,6 +425,7 @@ class App:
             "region_lossless": lambda: self.shoot(self.grab_region, True),
             "record_lossless": lambda: self.toggle_recording(True),
             "record_region": self.record_region, "record_region_lossless": lambda: self.record_region(True),
+            "batch": self.open_batch,
             "settings": self.show_window,
             "update": self.update_clicked, "microphone_denied": self.microphone_denied, "quit": self.close}
 
@@ -512,12 +522,18 @@ class App:
         stack.columnconfigure(0, weight=1, minsize=stack.winfo_reqwidth())
         stack.rowconfigure(0, minsize=stack.winfo_reqheight())
         self.show_tab()
-        self.status = ui.label(page, tr("You can also drag files into the bottom-left corner of the screen."), ui.MUTED,
-                               wraplength=ui.px(510), anchor="w")
-        self.status.grid(sticky="ew", pady=(ui.px(14), 0))
+        footer = ui.frame(page)
+        footer.grid(sticky="ew", pady=(ui.px(14), 0))
+        footer.columnconfigure(0, weight=1)
+        self.status = ui.label(footer, tr("You can also drag files into the bottom-left corner of the screen."), ui.MUTED,
+                               wraplength=ui.px(350), anchor="w")
+        self.status.grid(row=0, column=0, sticky="ew")
+        ui.Button(footer, tr("Compress files…"), self.open_batch, icon="compress").grid(
+            row=0, column=1, sticky="e", padx=(ui.px(12), 0))
         self.menubar = MenuBar(self.clicks.put, [
             *((key, tr(title)) for key, title in self.HOTKEY_ACTIONS.items()), None,
-            ("settings", tr("Settings…")), ("update", self.update_button.text), None, ("quit", tr("Quit Dumpy"))])
+            ("batch", tr("Compress files…")), ("settings", tr("Settings…")), ("update", self.update_button.text), None,
+            ("quit", tr("Quit Dumpy"))])
         self.menubar.set_hotkeys(self.cfg["hotkeys"])
 
     def set_language(self, language):
@@ -809,6 +825,22 @@ class App:
         self.run_update(lambda: update.download(self.release, app), lambda work: self.install_update(work, app),
                         self.error)
 
+    def open_batch(self):
+        if self.batch_window and self.batch_window.window.winfo_exists():
+            self.batch_window.window.deiconify()
+            self.batch_window.window.lift()
+            if MAC:
+                activate()
+            else:
+                self.batch_window.window.focus_force()
+            return
+        self.batch_window = batch.BatchWindow(
+            self.root, IMAGE, VIDEO, VIDEO_FILES, self.cfg["image"], self.cfg["video"], self.cfg["folder"],
+            compress_file_result, on_close=lambda: setattr(self, "batch_window", None))
+        self.batch_window.show()
+        if MAC:
+            activate()
+
     def trim(self, src):
         try:
             length = video_length(src)
@@ -1013,6 +1045,8 @@ class App:
     def close(self):
         if self.rec:
             self.stop_recording()
+        if self.batch_window:
+            self.batch_window.close()
         self.menubar.close()
         self.root.destroy()
 

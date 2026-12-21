@@ -55,5 +55,12 @@ for u in (1, 1.5):
             assert 0 <= min(points) and max(points[::2]) <= corner.WIDTH / 2 * u and max(points[1::2]) <= corner.HEIGHT / 2 * u
 for shape in (ui.box(0, 0, 30, 20, 5, "#ffffff"), *ui.icon("trim", 0, 0, 20, "#ffffff")):
     ui.paint(button, [shape])
+bar = ui.Progress(root)
+bar.value = 0.5
+assert bar.value == 0.5
+bar.value = 2.0
+assert bar.value == 1.0
+bar.value = -1.0
+assert bar.value == 0.0
 root.destroy()
 print("OK")

@@ -307,3 +307,32 @@ class Menu(Button):
         size = px(20)
         paint(self, [*self.outline(7 * U), *icon("open", w - size - px(8), (h - size) / 2, size, MUTED)])
         self.create_text(px(12), h / 2, text=self._text, font=self.font, fill=self.color(), anchor="w")
+
+
+class Progress(tk.Canvas):
+    """Horizontal progress bar; value is in 0..1."""
+
+    def __init__(self, parent, height=10):
+        self._value = 0.0
+        super().__init__(parent, bg=parent["bg"], highlightthickness=0, bd=0, height=px(height), width=1)
+        self.bind("<Configure>", lambda e: self.draw())
+
+    @property
+    def value(self):
+        return self._value
+
+    @value.setter
+    def value(self, fraction):
+        self._value = max(0.0, min(1.0, float(fraction)))
+        self.draw()
+
+    def draw(self):
+        w, h = self.winfo_width(), self.winfo_height()
+        if w < 2:
+            return
+        r = h / 2
+        shapes = [box(0, 0, w - 1, h - 1, r, CONTROL)]
+        fill_w = round((w - 1) * self._value)
+        if fill_w >= 2:
+            shapes.append(box(0, 0, max(fill_w, min(w - 1, round(h))), h - 1, r, ACCENT))
+        paint(self, shapes)

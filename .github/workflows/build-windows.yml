@@ -1,0 +1,51 @@
+name: Build Windows package
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach Dumpy-Windows.zip to (e.g. v1.11)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.event.release.tag_name }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Run tests
+        run: |
+          python test_lang.py
+          python test_ui.py
+          python test_batch.py
+          python test_update.py
+
+      - name: Build Dumpy-Windows.zip
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --log-level WARN --windowed --name Dumpy --icon logo/dumpy.png `
+            --collect-all imageio_ffmpeg --collect-all pillow_heif --collect-all tkinterdnd2 app.py
+          Compress-Archive -Path dist\Dumpy -DestinationPath dist\Dumpy-Windows.zip -Force
+
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+        run: |
+          gh release upload "$TAG" dist/Dumpy-Windows.zip --clobber
