@@ -189,6 +189,10 @@ with tempfile.TemporaryDirectory() as d:
     win.preset_name.set("My 4K MKV")
     win.save_custom_preset()
     assert "My 4K MKV" in win.custom_presets and saved_presets[-1]["My 4K MKV"]["bitrate"] == 8
+    headers = [item[0] for item in win.video_items() if item and item[1] is None]
+    assert headers == ["H.264", "H.265 (HEVC)", "AV1 / VP9", "Saved presets"], headers
+    img_headers = [item[0] for item in win.image_items() if item and item[1] is None]
+    assert img_headers == ["WebP (lossless)", "AVIF (smallest files)"], img_headers
     win.set_video_format(list(app.VIDEO)[0])
     assert not win.custom_open and isinstance(win.video_fmt, str)
     win.select_custom_preset("My 4K MKV")

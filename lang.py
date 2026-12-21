@@ -192,6 +192,9 @@ PL = {
     "Delete": "Usuń",
     "Saved preset: {}": "Zapisano preset: {}",
     "Deleted preset: {}": "Usunięto preset: {}",
+    "Saved presets": "Zapisane presety",
+    "WebP (lossless)": "WebP (bez strat)",
+    "AVIF (smallest files)": "AVIF (najmniejsze pliki)",
     "Estimate: {}": "Szacunkowo: {}",
 }
 

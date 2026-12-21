@@ -420,12 +420,39 @@ class BatchWindow:
         top.focus_force()
 
     def image_items(self):
-        return [(format_label(fmt), lambda f=fmt: self.set_image_format(f)) for fmt in self.image_formats]
+        groups = [
+            (tr("WebP (lossless)"), [f for f in self.image_formats if f.startswith("WebP")]),
+            (tr("AVIF (smallest files)"), [f for f in self.image_formats if f.startswith("AVIF")]),
+        ]
+        items = []
+        for title, fmts in groups:
+            if not fmts:
+                continue
+            if items:
+                items.append(None)
+            items.append((title, None))
+            for fmt in fmts:
+                items.append((format_label(fmt), lambda f=fmt: self.set_image_format(f)))
+        return items
 
     def video_items(self):
-        items = [(format_label(fmt), lambda f=fmt: self.set_video_format(f)) for fmt in self.video_formats]
+        groups = [
+            ("H.264", [f for f in self.video_formats if f.startswith("H.264")]),
+            ("H.265 (HEVC)", [f for f in self.video_formats if f.startswith("H.265")]),
+            ("AV1 / VP9", [f for f in self.video_formats if not f.startswith(("H.264", "H.265"))]),
+        ]
+        items = []
+        for title, fmts in groups:
+            if not fmts:
+                continue
+            if items:
+                items.append(None)
+            items.append((title, None))
+            for fmt in fmts:
+                items.append((format_label(fmt), lambda f=fmt: self.set_video_format(f)))
         if self.custom_presets:
             items.append(None)
+            items.append((tr("Saved presets"), None))
             for name, spec in self.custom_presets.items():
                 items.append((f"★ {name} — {presets.describe(spec)} ({estimate_text(spec)})",
                               lambda n=name: self.select_custom_preset(n)))

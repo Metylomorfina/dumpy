@@ -299,6 +299,8 @@ class Menu(Button):
         for item in self.items():
             if item is None:
                 menu.add_separator()
+            elif item[1] is None:
+                menu.add_command(label=item[0], state="disabled")
             else:
                 menu.add_command(label=item[0], command=item[1])
         menu.tk_popup(self.winfo_rootx(), self.winfo_rooty() + self.winfo_height())

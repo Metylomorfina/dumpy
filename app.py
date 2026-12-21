@@ -683,7 +683,7 @@ class App:
         else:
             self.shoot(self.grab_region)
 
-    def format_list(self, f, key, options, columns):
+    def format_list(self, f, key, options, columns, groups=None):
         """Format picker; the columns come from the name: "name: size, loss, time"."""
         places = 36, 194, 332, 416
         choice = tk.StringVar(value=self.cfg[key])
@@ -691,18 +691,34 @@ class App:
         header.grid(sticky="ew")
         for x, text in zip(places, (tr("Format"), *columns)):
             ui.label(header, text, ui.MUTED).place(x=ui.px(x), y=0)
-        for option in options:
-            name, rest = option.split(": ")
-            texts = [name, *({"lossless": "none"}.get(part, part.removeprefix("loss ").removeprefix("time "))
-                             for part in rest.split(", "))]
-            ui.Choice(f, list(zip(places, map(tr_option, texts))), choice, option,
-                      lambda: self.set_config(key, choice.get())).grid(sticky="ew")
+        sections = groups or [(None, list(options))]
+        for i, (title, group) in enumerate(sections):
+            if not group:
+                continue
+            if title:
+                ui.label(f, title, ui.MUTED, bold=True).grid(
+                    sticky="w", padx=(ui.px(12), 0), pady=(ui.px(8 if i else 2), ui.px(2)))
+            for option in group:
+                name, rest = option.split(": ")
+                texts = [name, *({"lossless": "none"}.get(part, part.removeprefix("loss ").removeprefix("time "))
+                                 for part in rest.split(", "))]
+                ui.Choice(f, list(zip(places, map(tr_option, texts))), choice, option,
+                          lambda: self.set_config(key, choice.get())).grid(sticky="ew")
 
     def screenshots_tab(self, f):
-        self.format_list(f, "image", IMAGE, (tr("vs. PNG"), tr("quality loss")))
+        groups = [
+            (tr("WebP (lossless)"), [o for o in IMAGE if o.startswith("WebP")]),
+            (tr("AVIF (smallest files)"), [o for o in IMAGE if o.startswith("AVIF")]),
+        ]
+        self.format_list(f, "image", IMAGE, (tr("vs. PNG"), tr("quality loss")), groups)
 
     def recordings_tab(self, f):
-        self.format_list(f, "video", VIDEO, (tr("vs. raw"), tr("quality loss"), tr("encoding time")))
+        groups = [
+            ("H.264", [o for o in VIDEO if o.startswith("H.264")]),
+            ("H.265 (HEVC)", [o for o in VIDEO if o.startswith("H.265")]),
+            ("AV1 / VP9", [o for o in VIDEO if not o.startswith(("H.264", "H.265"))]),
+        ]
+        self.format_list(f, "video", VIDEO, (tr("vs. raw"), tr("quality loss"), tr("encoding time")), groups)
         sound = ui.frame(f)
         sound.grid(sticky="w", pady=(ui.px(12), 0), padx=(ui.px(11), 0))
         ui.label(sound, tr("Sound")).grid(row=0, column=0, padx=(0, ui.px(16)))
