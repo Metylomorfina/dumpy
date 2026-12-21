@@ -44,8 +44,9 @@ jobs:
           Compress-Archive -Path dist\Dumpy -DestinationPath dist\Dumpy-Windows.zip -Force
 
       - name: Upload to release
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: |
-          gh release upload "$TAG" dist/Dumpy-Windows.zip --clobber
+          gh release upload $env:TAG dist/Dumpy-Windows.zip --clobber
