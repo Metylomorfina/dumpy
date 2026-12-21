@@ -1,4 +1,5 @@
 """python test_batch.py; the window is never shown"""
+import subprocess
 import tempfile
 import threading
 import time
@@ -106,8 +107,10 @@ with tempfile.TemporaryDirectory() as d:
     gate = threading.Event()
     started = threading.Event()
 
-    def slow_compress(src, folder, img_fmt, vid_fmt):
+    def slow_compress(src, folder, img_fmt, vid_fmt, on_progress=None, cancel=None):
         started.set()
+        if on_progress:
+            on_progress(0.5)
         gate.wait(5)
         return "compressed", f"{src.name}: ok", 1000, 500
 
@@ -119,6 +122,29 @@ with tempfile.TemporaryDirectory() as d:
     gate.set()
     wait(lambda: not win.running)
     assert win.stats["done"] == 1 and "Stopped after 1/4" in win.status["text"], (win.stats, win.status["text"])
+
+    # real video progress reporting & mid-video cancellation
+    vid = d / "clip.mkv"
+    subprocess.run([app.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x240:d=3:r=30",
+                    "-c:v", "libx264rgb", "-qp", "0", vid], check=True)
+    seen = []
+    compatible = next(k for k in app.VIDEO if "compatible" in k)
+    outcome, summary, before, after = app.compress_file_result(
+        vid, out, webp, compatible, on_progress=seen.append)
+    assert outcome == "compressed" and seen and max(seen) > 0, (outcome, seen)
+
+    # mid-video cancellation leaves no partial file
+    cancel_ev = threading.Event()
+    before_files = set(out.iterdir())
+    try:
+        app.compress_file_result(
+            vid, out, webp, list(app.VIDEO)[2],  # slow preset so it can be cancelled mid-encode
+            on_progress=lambda _: cancel_ev.set(), cancel=cancel_ev)
+    except app.Cancelled:
+        pass
+    else:
+        assert cancel_ev.is_set(), "expected cancellation"
+    assert set(out.iterdir()) == before_files, "partial file must be removed on cancel"
 
     win.clear_files()
     assert not win.files and win.start_btn.disabled

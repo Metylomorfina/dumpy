@@ -163,7 +163,16 @@ def save_image(im, folder, fmt):
     return dst
 
 
-def encode(src, dst, args, inputs=None):
+class Cancelled(Exception):
+    """Raised when a background encode is cancelled by the user."""
+
+
+def parse_duration(info):
+    found = re.search(r"Duration: (\d+):(\d+):([\d.]+)", info)
+    return int(found[1]) * 3600 + int(found[2]) * 60 + float(found[3]) if found else 0.0
+
+
+def encode(src, dst, args, inputs=None, duration=0, on_progress=None, cancel=None):
     codecs = {"gpu": GPU, "gpu_hevc": GPU_HEVC, "gpu_hevc10": GPU_HEVC10}
     gpu = next((key for key in codecs if key in args), None)
     # only the codec name is replaced, the remaining arguments are the same for every card
@@ -172,16 +181,44 @@ def encode(src, dst, args, inputs=None):
     if "-tiles" in args:  # faster, but the encoder refuses small frames
         tiles = args.index("-tiles")
         attempts.append(args[:tiles] + args[tiles + 2:])
+    returncode, stderr = 1, ""
     for attempt in attempts:
-        r = subprocess.run(
-            [*NICE, FFMPEG, "-v", "error", "-y", *(inputs or ["-i", src]), "-fps_mode", "passthrough", *attempt, dst],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
-            creationflags=NO_WINDOW | LOW_PRIORITY)
-        if not r.returncode:
+        if cancel and cancel.is_set():
+            dst.unlink(missing_ok=True)
+            raise Cancelled
+        cmd = [*NICE, FFMPEG, "-v", "error", "-y", *(inputs or ["-i", src]), "-fps_mode", "passthrough", *attempt]
+        if on_progress is None and cancel is None:
+            r = subprocess.run([*cmd, dst], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
+                               creationflags=NO_WINDOW | LOW_PRIORITY)
+            returncode, stderr = r.returncode, r.stderr
+        else:
+            proc = subprocess.Popen(
+                [*cmd, "-progress", "pipe:1", "-nostats", dst], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True, errors="replace", creationflags=NO_WINDOW | LOW_PRIORITY)
+            err_chunks = []
+            reader = threading.Thread(target=lambda: err_chunks.append(proc.stderr.read()), daemon=True)
+            reader.start()
+            try:
+                for line in proc.stdout:
+                    if cancel and cancel.is_set():
+                        proc.kill()
+                        break
+                    if on_progress and duration > 0 and line.startswith("out_time_us="):
+                        val = line.split("=", 1)[1].strip()
+                        if val.lstrip("-").isdigit():
+                            on_progress(max(0.0, min(0.99, int(val) / (duration * 1e6))))
+            finally:
+                proc.wait()
+                reader.join(timeout=2)
+            if cancel and cancel.is_set():
+                dst.unlink(missing_ok=True)
+                raise Cancelled
+            returncode, stderr = proc.returncode, "".join(err_chunks)
+        if not returncode:
             break
-    if r.returncode:
+    if returncode:
         dst.unlink(missing_ok=True)
-        raise RuntimeError(tr("Conversion failed, the original stays: {}").format(src) + "\n" + r.stderr[-500:])
+        raise RuntimeError(tr("Conversion failed, the original stays: {}").format(src) + "\n" + stderr[-500:])
     (WITHOUT_GPU.add if gpu and any(c in attempt for c in ("libx264", "libx265")) else WITHOUT_GPU.discard)(dst)
 
 
@@ -325,7 +362,7 @@ def remove_metadata(src, folder):
     return tr("{}: saved without metadata").format(dst.name)
 
 
-def compress_file_result(src, folder, image_fmt, video_fmt):
+def compress_file_result(src, folder, image_fmt, video_fmt, on_progress=None, cancel=None):
     """Compresses a file into the folder and never touches the original.
     Returns (outcome, summary, before_bytes, after_bytes) where outcome is 'compressed' or 'skipped'."""
     check_dropped(src)
@@ -335,7 +372,7 @@ def compress_file_result(src, folder, image_fmt, video_fmt):
     heic, note = False, ""
     try:
         if is_video:
-            compress_video(src, dst, options)
+            compress_video(src, dst, options, on_progress=on_progress, cancel=cancel)
         else:
             heic, bits = compress_image(src, dst, options)
             if bits > 8:
@@ -384,7 +421,7 @@ def compress_image(src, dst, options):
         return im.format == "HEIF", im.info.get("bit_depth", 8)
 
 
-def compress_video(src, dst, args):
+def compress_video(src, dst, args, on_progress=None, cancel=None):
     info = file_info(src)
     if not re.search(r"Video: [^\n]*?, (gbr|rgb|bgr|argb|abgr|pal8)", info):
         # ordinary videos are YUV, converting to RGB would change the pixels; they also keep their own color space
@@ -396,7 +433,8 @@ def compress_video(src, dst, args):
         audio = AUDIO[".mp4"]  # many players cannot open FLAC or Opus in MP4
     # -fs: once the result reaches the original's size there is no point in encoding further (compress_file rejects it)
     encode(src, dst, ["-map", "0:V:0", "-map", "0:a?", *args.split(), *audio,
-                      "-fs", str(src.stat().st_size)])
+                      "-fs", str(src.stat().st_size)],
+           duration=parse_duration(info), on_progress=on_progress, cancel=cancel)
 
 
 def start_recording(raw, log, area=None):

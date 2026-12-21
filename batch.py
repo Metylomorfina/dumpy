@@ -266,7 +266,7 @@ class BatchWindow:
         if self.running:
             self.cancel.set()
             self.start_btn.state(["disabled"])
-            self.status["text"] = tr("Stopping after the current file…")
+            self.status["text"] = tr("Stopping…")
             return
         if not self.files:
             return
@@ -286,8 +286,15 @@ class BatchWindow:
                 return
             self.events.put(("start", i, src))
             try:
-                outcome, summary, before, after = self.compress_fn(src, folder, image_fmt, video_fmt)
+                outcome, summary, before, after = self.compress_fn(
+                    src, folder, image_fmt, video_fmt,
+                    on_progress=lambda frac, idx=i, p=src: self.events.put(("progress", idx, p, frac)),
+                    cancel=self.cancel)
             except Exception as e:
+                if self.cancel.is_set():
+                    self.events.put(("cancelled", i, src))
+                    self.events.put(("finish", True))
+                    return
                 self.events.put(("done", i, "error", f"{src.name}: {e}", 0, 0))
             else:
                 self.events.put(("done", i, outcome, summary, before, after))
@@ -309,6 +316,18 @@ class BatchWindow:
                 self.status["text"] = tr("Compressing {}/{}: {}").format(i + 1, total, src.name)
                 self.set_row(i, f"… {src.name}")
                 self.listbox.see(i)
+            elif kind == "progress":
+                i, src, frac = data
+                overall = (self.stats["done"] + frac) / total
+                self.progress.value = overall
+                self.percent["text"] = f"{round(overall * 100)}%"
+                pct = round(frac * 100)
+                if not self.cancel.is_set():
+                    self.status["text"] = tr("Compressing {}/{}: {} ({}%)").format(i + 1, total, src.name, pct)
+                    self.set_row(i, f"… {src.name} ({pct}%)")
+            elif kind == "cancelled":
+                i, src = data
+                self.set_row(i, f"– {src.name} ({tr('stopped')})")
             elif kind == "done":
                 i, outcome, summary, before, after = data
                 prefix = {"compressed": "✓ ", "skipped": "– ", "error": "✗ "}[outcome]
