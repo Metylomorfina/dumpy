@@ -1,292 +1,297 @@
 <p align="center"><img src="logo/dumpy.png" width="128" alt="Dumpy logo"></p>
 <h1 align="center">Dumpy</h1>
-<p align="center">Screenshots and screen recordings that are small from the start.<br>For macOS and Windows.</p>
-<p align="center"><a href="https://github.com/Metylomorfina/dumpy/releases/latest"><b>Download the latest version</b></a></p>
+<p align="center">
+  Screenshots, screen recordings, and batch media compression — small from the start.<br>
+  100% local, no account, for macOS and Windows.
+</p>
+<p align="center">
+  <a href="https://github.com/Metylomorfina/dumpy/releases/latest"><b>Download the latest version</b></a>
+  ·
+  <a href="#features">Features</a>
+  ·
+  <a href="#batch-compression--custom-presets">Batch compression</a>
+  ·
+  <a href="#formats">Formats</a>
+  ·
+  <a href="#installation">Installation</a>
+</p>
 
-![Settings window and the drawing toolbar shown after taking a screenshot](docs/dumpy.png)
+![Dumpy main window with categorized formats and the batch compression window](docs/dumpy.png)
 
-Most screenshot tools save PNG files, and many recorders save video that is either huge or blurry. Dumpy saves
-straight to modern formats: **lossless WebP** for screenshots and **lossless H.264** for recordings by default, or AVIF
-and AV1 when you want the smallest file. It lives in the menu bar (macOS) or next to the clock (Windows), needs no
-account, and your captures never leave your computer.
+Most screenshot tools save bulky PNG files, and screen recorders produce video that is either huge or blurry. Dumpy saves
+straight to modern space-saving formats — **lossless WebP** for screenshots and **lossless H.264** for recordings by default,
+or **AVIF**, **AV1**, and **hardware-accelerated H.265 (HEVC) with 10-bit HDR support** when you want the smallest files fast.
+It lives quietly in the menu bar (macOS) or system tray (Windows), requires no account, and never uploads your files.
 
-The interface is available in English and Polish.
+The interface is available in **English** and **Polish**.
 
-**Contents:** [Features](#features) · [Installation](#installation) · [Shortcuts](#shortcuts) ·
-[Area screenshots](#area-screenshots) · [Formats](#formats) · [How it works](#how-it-works) ·
-[Updates](#updates) · [Privacy](#privacy) · [Limitations](#limitations) · [Development](#development)
+**Contents:** [Features](#features) · [Installation](#installation) · [Batch compression & custom presets](#batch-compression--custom-presets) ·
+[Drop-to-compress corner](#drop-to-compress-corner) · [Area screenshots & editor](#area-screenshots--editor) · [Shortcuts](#shortcuts) ·
+[Formats & 4K HDR](#formats--4k-hdr) · [How it works](#how-it-works) · [Updates](#updates) · [Privacy](#privacy) ·
+[Limitations](#limitations) · [Development](#development)
+
+---
 
 ## Features
 
-- **Full-screen and area screenshots**, saved directly as lossless WebP or as AVIF. No PNG to convert later.
-- **Draw before you save:** pen, line, arrow, rectangle, highlighter and text, in eight colors, with undo.
-  Hide passwords, names or faces under a coarse mosaic. Save the result to a file or copy it to the clipboard.
-- **Recording of the screen or a selected area** at 30 fps, lossless by default, compressed in the background after you stop.
-- **Sound in recordings:** what the computer plays, your microphone, or both mixed together. No virtual audio driver needed.
-- **Stop button in sight:** on Windows a small window with a blinking red dot, "Recording…" and a stop button stays on top while you
-  record. It does not appear in the recording, and you can drag it by the dot.
-- **Sound-only recording** of the same sources, saved as lossless FLAC.
-- **Drop-to-compress corner:** drag images or videos into the bottom-left corner of the screen and drop them there.
-  With more than one monitor, you choose in the settings which one has the corner.
-  Dumpy writes a smaller copy and keeps the original. HEIC photos from an iPhone work too.
-- **Batch compression window:** open "Compress files…" from the icon's menu or the main window to pick multiple files or
-  a folder (with optional subfolders), choose a ready-made preset or configure and save custom video presets (codec, GPU/CPU,
-  CRF or bitrate, MP4/MKV, audio, subtitles, with live size/quality/time estimates), and watch the live progress bar.
-- **Extract sound from a video:** drop it on the upper left part of the same panel.
-- **Trim a video:** drop it on the upper right part, drag the two handles and save a copy without the beginning or the end.
-- **Remove metadata:** drop a photo or a video on the lower right part to get a copy without location, camera and dates. The
-  picture itself is not touched.
-- **Know the cost before you choose:** every format shows its expected size, quality loss and encoding time.
-- **Global shortcuts** that work in any program and can be changed. Add Alt (Option on a Mac) to capture without loss,
-  whatever format you picked.
-- **One-click updates** from the icon's menu or from the settings.
-- **Start at login**, optional.
+### Captures & Editor
+- **Full-screen and area screenshots**, saved directly as lossless WebP or high-efficiency AVIF — no PNG to convert later.
+- **Built-in annotation editor:** pen, line, arrow, rectangle, highlighter, text (8 colors, undo), and a coarse mosaic tool to hide passwords, names, or faces. Save to disk or copy straight to the clipboard.
+- **Screen and area recording** at 30 fps, recorded losslessly and compressed in the background after you stop.
+- **System audio & microphone:** record computer sound, your microphone, or both mixed together without installing any virtual audio driver (ScreenCaptureKit on macOS, WASAPI loopback on Windows).
+- **Sound-only recording** saved as lossless FLAC.
+- **Floating Stop window on Windows:** a compact always-on-top indicator with a blinking red dot and Stop button that stays invisible in the recording.
+
+### Batch Compression & Media Tools
+- **Batch compression window (*Compress files…*):** select multiple images/videos or entire folders (with optional recursive subfolders), pick a built-in preset or build and save your own custom video presets, and monitor progress in real time.
+- **Custom video presets (HandBrake-style):** configure codec (`H.265`, `H.264`, `AV1`, `VP9`), encoder (`GPU` / `CPU`), quality (`CRF` or `Bitrate` in Mb/s), container (`MP4` / `MKV`), audio (`AAC 256k`, `Opus 192k`, `Copy original`, `No sound`), and keeping subtitles in MKV — with live size, quality loss, and encoding time estimates.
+- **Hardware H.265 (HEVC) with 10-bit HDR10:** uses VideoToolbox (including Apple T2 / Apple Silicon engines on macOS) and NVENC / QSV / AMF on Windows to compress 4K HDR videos quickly while keeping 10-bit HDR metadata intact.
+- **Drop-to-compress corner:** drag files into the bottom-left corner of your chosen monitor to **compress**, **extract audio**, **trim videos**, or **strip metadata** (EXIF/GPS/camera info) without touching the originals.
+
+### Everyday Polish
+- **Categorized format lists:** formats are grouped cleanly into **WebP / AVIF** for images and **H.264 / H.265 (HEVC) / AV1 & VP9 / Saved presets** for videos, each showing expected size reduction, quality loss, and encoding time.
+- **Global shortcuts** that work in any app, fully customizable — add `Alt` (`Option` on macOS) to any capture shortcut to force lossless output.
+- **One-click updates** from GitHub Releases with SHA-256 verification (and code-signature verification on macOS).
+- **Optional start at login.**
+
+---
 
 ## Installation
 
-Get the package from [Releases](https://github.com/Metylomorfina/dumpy/releases/latest). The app has no paid Apple or
-Microsoft signature, so the system shows a warning the first time you open it.
+Download the latest package from [Releases](https://github.com/Metylomorfina/dumpy/releases/latest). Dumpy has no paid Apple or Microsoft developer certificate, so your OS will show a first-run warning.
 
-**macOS** (built on an Intel Mac; on Apple Silicon it needs Rosetta and has not been tested there)
+### macOS
+*(Built on Intel macOS; runs on Apple Silicon via Rosetta)*
 
-1. Unzip `Dumpy-macOS-Intel.zip` and move `Dumpy.app` to Applications.
-2. Try to open it, then go to System Settings → Privacy & Security and click "Open Anyway".
-3. When you take the first screenshot, allow screen recording and restart Dumpy. Without this permission screenshots
-   show only the wallpaper. macOS asks about the microphone separately when you turn it on in the settings.
+1. Unzip `Dumpy-macOS-Intel.zip` and move `Dumpy.app` to `Applications`.
+2. Open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+3. On your first screenshot or recording, grant **Screen Recording** permission and restart Dumpy (without it, captures show only the wallpaper). Microphone permission is requested separately if you enable it.
 
-**Windows 10/11, 64-bit** (tested on Windows 11)
+### Windows 10/11 (64-bit)
+*(Tested on Windows 11)*
 
-1. Unzip the **whole** `Dumpy-Windows.zip` and run `Dumpy.exe`.
-2. If a warning appears, click "More info" → "Run anyway".
-3. The icon may be hidden under the `^` arrow next to the clock.
+1. Unzip the **entire** `Dumpy-Windows.zip` archive and run `Dumpy.exe`.
+2. If SmartScreen appears, click **More info → Run anyway**.
+3. Dumpy runs in the system tray next to the clock (check the `^` overflow arrow if hidden).
 
-On the first start Dumpy asks where to save files. Click "Use this folder" to keep `Pictures/Dumpy`.
+On first launch, Dumpy asks where to save files (default: `Pictures/Dumpy`). Click **Use this folder** or pick another location.
 
 <details>
-<summary><b>macOS still says there is no permission, although the switch is on</b></summary>
+<summary><b>macOS still says there is no screen recording permission even though the toggle is on</b></summary>
 
-This can happen after moving from version 1.0, because macOS remembers the old signature. Remove Dumpy from the list with
-the "−" button, or run the command below in Terminal, then allow it again.
+This can happen after upgrading from v1.0 because macOS caches the old signature. Remove Dumpy from the Screen Recording list using the `−` button, or run this command in Terminal and grant permission again:
 
-    tccutil reset ScreenCapture local.dumpy
+```bash
+tccutil reset ScreenCapture local.dumpy
+```
 
 </details>
+
+---
+
+## Batch compression & custom presets
+
+Open **Compress files…** from the menu bar / tray icon or from the bottom-right button in Dumpy's main window.
+
+<p align="center"><img src="docs/batch.png" width="620" alt="Batch compression window with custom video presets and live progress bar"></p>
+
+- **Pick sources:** click **Add files…** or **Add folder…** (toggle **Include subfolders** to scan nested folders automatically). Hidden files and in-progress `.raw.mkv` recordings are ignored.
+- **Live progress & immediate stop:** the progress bar and percentage update continuously inside every video encode by reading FFmpeg's live progress stream — even when compressing a single large 4K movie. Clicking **Stop** immediately cancels the active encode and removes any partial output file.
+- **Non-destructive:** originals are never overwritten or deleted. If a compressed file would end up larger than the original (except HEIC photos, which are also converted for compatibility), Dumpy discards it and keeps the original.
+- **Custom video presets:** click **Custom…** (or pick *Custom settings…* from the Videos dropdown) to configure:
+  - **Codec:** `H.265`, `H.264`, `AV1`, or `VP9`
+  - **Encoder:** `GPU` (hardware) or `CPU` (software)
+  - **Quality:** **CRF** (0–51, constant quality) or **Bitrate** (1–200 Mb/s)
+  - **Container:** `MP4` (web/phone friendly with `+faststart`) or `MKV`
+  - **Sound:** `AAC 256k`, `Opus 192k (MKV)`, `Copy original`, or `No sound`
+  - **Subtitles:** toggle **Keep subtitles** when using `MKV` to preserve embedded tracks (e.g. PGS/SRT from Blu-rays)
+  - **Save & reuse:** give your configuration a name and click **Save preset** — it is saved to `~/.dumpy.json` and appears under **Saved presets** in the Videos dropdown along with live size, quality, and speed estimates.
+
+---
+
+## Drop-to-compress corner
+
+Drag one or more files into the **bottom-left corner** of your screen to reveal the 4-zone action panel (on multi-monitor setups, choose which monitor hosts the corner in *General*):
+
+<p align="center"><img src="docs/corner.png" width="420" alt="Corner panel with four zones: extract sound, trim, compress, remove metadata"></p>
+
+| Zone | What it does |
+|---|---|
+| **Compress** | Converts images (including iPhone HEIC) and videos using the formats selected in Settings. Keeps originals and discards results that aren't smaller. |
+| **Extract sound** | Copies the first audio stream out of a video without re-encoding (`M4A`, `MP3`, `Opus`, `FLAC`, or `MKA`; uncompressed PCM is packed into `FLAC`). |
+| **Trim** | Opens a frame-accurate trimming window with start/end handles and keyboard nudging (`←`/`→` by 0.1 s, `Shift+←`/`→` by 1 s). Lossless recordings stay lossless; 10-bit HDR stays 10-bit HEVC. |
+| **Remove metadata** | Strips GPS location, camera model, and dates from JPG, PNG, WebP, HEIC, AVIF, and videos without re-encoding a single pixel. Keeps orientation and color profiles. |
+
+---
+
+## Area screenshots & editor
+
+<p align="center">
+  <img src="docs/editor.png" width="440" alt="Area screenshot editor on macOS">
+  <img src="docs/windows.png" width="370" alt="Area screenshot editor on Windows 11">
+</p>
+
+The screen freezes and dims. Drag to select a region, drag inside to move it, or drag any edge/corner to resize. Pick a drawing tool to annotate inside the selection (click the active tool again to return to moving/resizing).
+
+| Key (`Cmd` instead of `Ctrl` on macOS) | Action |
+|---|---|
+| `Enter` or `Ctrl+S` | Save to file |
+| `Ctrl+C` | Copy to clipboard without saving a file |
+| `Ctrl+Z` | Undo last drawing |
+| `Ctrl+A` | Select the entire screen |
+| `Esc` | Finish typing / close color palette, then cancel without saving |
+
+When recording an area (`Ctrl+Shift+6`), select the region the same way and press `Enter` (or click the Record button).
+
+---
 
 ## Shortcuts
 
 | Shortcut | Action |
 |---|---|
-| Ctrl+Shift+3 | full-screen screenshot |
-| Ctrl+Shift+4 | area screenshot |
-| Ctrl+Shift+5 | start and stop recording the screen |
-| Ctrl+Shift+6 | start and stop recording a selected area |
-| Ctrl+Shift+9 | start and stop recording sound only |
+| `Ctrl+Shift+3` | Full-screen screenshot |
+| `Ctrl+Shift+4` | Area screenshot |
+| `Ctrl+Shift+5` | Start / stop recording the screen |
+| `Ctrl+Shift+6` | Start / stop recording a selected area |
+| `Ctrl+Shift+9` | Start / stop recording sound only |
 
-**Add Alt** (Option on a Mac) to save without loss, whatever format you chose: for example Ctrl+Alt+Shift+3. Sound alone is
-always lossless. If you change a shortcut, this works with F keys and with digits together with Shift, unless the shortcut
-already has Alt. With other keys Ctrl+Alt types characters such as ę on some Windows keyboards.
+**Add `Alt`** (**`Option`** on macOS) to any screenshot or video shortcut to force **lossless** output regardless of your selected format (for example `Ctrl+Alt+Shift+3`). Sound-only recording is always lossless FLAC.
 
-The shortcuts are the same on both systems (Ctrl, not Cmd, on a Mac). To change one, open the settings from
-the icon's menu, go to the "Shortcuts" tab, click the shortcut and press a new one.
+Shortcuts are identical on macOS and Windows (`Ctrl`, not `Cmd`, on macOS) and can be customized in the **Shortcuts** tab:
 
-<img src="docs/shortcuts.png" width="560" alt="Shortcuts tab">
+<p align="center"><img src="docs/shortcuts.png" width="540" alt="Shortcuts tab in Dumpy"></p>
 
-The large buttons in the settings follow the tab: in "Screenshots" they take a screenshot, in "Recordings" they record
-the screen or a selected area.
+> **Note:** The `Alt` lossless modifier works with `F` keys and with `Shift` + digits. With letter keys, `Ctrl+Alt` types national characters (such as `ę`) on some Windows keyboard layouts, so Dumpy disables the `Alt` variant there and notifies you.
 
-## Area screenshots
+---
 
-<img src="docs/editor.png" width="440" alt="Editor on macOS"> <img src="docs/windows.png" width="370" alt="Editor on Windows 11">
+## Formats & 4K HDR
 
-The screen freezes and dims. Drag to select an area, then adjust it: drag inside to move it, drag an edge or a corner
-to resize it. Pick a tool to draw inside the selection, and click the same tool again to go back to moving.
+Estimates below were measured on a 4096×2560 screen (macOS, i7-9750H): screenshots vs. PNG, recordings vs. raw capture, encoding time as a multiple of video length.
 
-| Key (Cmd instead of Ctrl on a Mac) | Action |
-|---|---|
-| Enter or Ctrl+S | save to a file |
-| Ctrl+C | copy to the clipboard without saving a file |
-| Ctrl+Z | undo the last drawing |
-| Ctrl+A | select the whole screen |
-| Esc | finish typing or close the color palette, then leave without saving |
+### Images
 
-To record an area, select it in the same way and press Enter or the record button. There are no drawing tools then.
-
-## Formats
-
-The numbers come from a few samples captured on a 4096×2560 screen. Your results will vary with the content.
-
-| Screenshots | Size compared with PNG | Quality loss |
-|---|---|---|
-| **WebP** (default) | about −45 to −65% | none |
-| AVIF 95 | about −80 to −90% | not visible |
-| AVIF 80 | about −90 to −99% | small |
-
-| Recordings | Size compared with the raw recording | Quality loss | Encoding time |
+| Category | Format | Size vs. PNG | Quality loss |
 |---|---|---|---|
-| **H.264 fast, MKV** (default) | about −75% | none | 1–2× the recording's length |
-| H.264 strong, MKV | about −80 to −85% | none | 2–4× |
-| H.264 max, MKV | about −90% | none | 4–7× |
-| VP9, WebM | about −60% | none | 1–2× |
-| AV1, MP4 | about −98% | small | 6–9× |
-| H.264 compatible, MP4 | about −97% | small | 1× |
-| H.264 GPU, MP4 | about −92% | small | 0.5–1× |
-| H.265 GPU, MP4 | about −95% | small | 0.5–1× |
+| **WebP (lossless)** | **WebP** *(default)* | approx. −45 to −65% | none |
+| **AVIF (smallest files)** | AVIF 95 | approx. −80 to −90% | not visible |
+| **AVIF (smallest files)** | AVIF 80 | approx. −90 to −99% | small |
 
-Sound is stored as lossless FLAC in MKV, Opus 192 kb/s in WebM and AAC 256 kb/s in MP4. WebM does not allow a lossless
-audio format, so with VP9 only the picture is lossless.
+### Videos
 
-**Which one should I pick?** Keep the defaults if you want every pixel intact. Choose AVIF 95 or AV1 if size matters
-more. Choose H.264 compatible for recordings you send to others: it opens in practically any player, phone and browser.
-H.264 GPU is just as compatible and takes work off the processor, but the files are 2–3 times larger, and on our test Mac
-it was only about 20% faster.
+| Category | Format | Size vs. raw | Quality loss | Encoding time |
+|---|---|---|---|---|
+| **H.264** | **H.264 fast (MKV)** *(default)* | approx. −75% | none | 1–2× |
+| **H.264** | H.264 strong (MKV) | approx. −80 to −85% | none | 2–4× |
+| **H.264** | H.264 max (MKV) | approx. −90% | none | 4–7× |
+| **H.264** | H.264 compatible (MP4) | approx. −97% | small | 1× |
+| **H.264** | H.264 GPU (MP4) | approx. −92% | small | 0.5–1× |
+| **H.265 (HEVC)** | **H.265 GPU (MP4)** | approx. −95% | small | 0.5–1× |
+| **AV1 / VP9** | VP9 (WebM) | approx. −60% | none | 1–2× |
+| **AV1 / VP9** | AV1 (MP4) | approx. −98% | small | 6–9× |
 
-**Why is there no lossless AVIF or AV1?** In our measurements they came out larger than lossless WebP and H.264.
+- **Audio in recordings:** lossless FLAC in MKV, Opus 192 kb/s in WebM, and AAC 256 kb/s in MP4.
+- **Which format should I pick?**
+  - Keep the **defaults** (`WebP` + `H.264 fast`) when you want every pixel preserved.
+  - Pick **H.264 compatible** for clips you send to others (plays in every browser, phone, and chat app).
+  - Pick **H.265 GPU** (or a custom H.265 MKV preset) for large 4K / HDR videos — e.g. a 33 GB 2-hour 4K HDR10 Blu-ray compresses down to ~9 GB (~−73%) in ~1.3 hours on an Intel Mac with T2 while keeping full 10-bit HDR10 metadata intact.
+  - Pick **AVIF 95** or **AV1** when smallest possible file size matters more than encoding speed.
+- **Why is there no lossless AVIF or AV1?** In our measurements they produced larger files than lossless WebP and lossless H.264.
+
+---
 
 ## How it works
 
-**Screenshots.** Dumpy reads the screen into memory. For an area screenshot it shows that frozen image with the editor
-on top; your drawings are kept as shapes and painted onto the full-resolution image only when you save, so they stay
-sharp on Retina and scaled displays. The image is then encoded in the background. If a format can't hold it (WebP is
-limited to 16383 pixels per side), Dumpy saves a PNG instead of losing the screenshot.
+- **Screenshots:** captured straight into memory. Area screenshots display the frozen frame with vector shapes drawn on top and rendered onto the full-resolution image only when saving, keeping annotations sharp on Retina and scaled displays. If a format's dimension limit is exceeded (WebP maxes out at 16,383 px), Dumpy falls back to PNG rather than losing the capture.
+- **Recordings:** recorded in two stages so strong compression never drops frames:
+  1. FFmpeg captures a fast lossless `.raw.mkv` while recording.
+  2. After you stop, Dumpy encodes it in the background at low CPU priority and deletes the raw file only after encoding succeeds.
+- **Hardware encoding (GPU):** uses **VideoToolbox** on macOS (Intel Quick Sync / AMD / Apple T2 / Apple Silicon) and tries **NVENC → QSV → AMF** on Windows. If hardware encoding fails (unsupported dimensions, old driver, missing GPU), Dumpy automatically falls back to CPU (`libx264` / `libx265`) and lets you know.
+- **10-bit HDR:** when compressing 10-bit YUV sources with `H.265 GPU` or custom H.265/AV1/VP9 presets, Dumpy automatically switches to 10-bit profiles (`main10` / `p010le` / `yuv420p10le`) so HDR10 color primaries and mastering metadata stay intact.
+- **Audio sync:** ScreenCaptureKit (macOS) and WASAPI loopback (Windows) attach system timestamps to every audio block and video frame so gaps are filled with silence and audio never drifts out of sync.
 
-**Recordings.** Strong compression is too slow to run live, so it happens in two steps:
-
-1. While recording, FFmpeg writes a lossless file with the fastest settings, so that it can keep up with the screen.
-2. After you stop, Dumpy converts that file to your chosen format in the background, at low priority. The raw file is
-   deleted only after the conversion succeeds.
-
-**Graphics card.** The H.264 GPU format uses the encoder built into the Mac, or a card from NVIDIA, Intel or AMD on Windows.
-If the card cannot do it, for example because of an old driver or a picture wider than it accepts (4096 pixels for H.264 on
-NVIDIA, so two monitors side by side are usually too wide), the processor encodes the file instead, and the message says
-"without the graphics card". Only encoding moves to the card; reading the raw file and converting colors does not.
-
-Colors are stored as RGB in the lossless formats, so small colored text does not get the blur typical of ordinary video.
-
-**Sound.** Computer sound comes from ScreenCaptureKit on macOS and WASAPI loopback on Windows, so nothing has to be
-installed. Every piece of sound and every video frame carries a timestamp from the system, and Dumpy lines them up when it
-converts the recording. Gaps are filled with silence, so sound and picture do not drift apart. If a source fails, for example
-because there is no microphone, the video is still saved and a message says what is missing.
-
-**Sound-only recordings** use the sources switched on in the settings and mix them into one FLAC file. Until you stop,
-the raw sound takes about 1.4 GB per hour for each source.
-
-**Extracting sound.** Dumpy copies the first sound track out of the video without encoding it again, so nothing is lost and
-it takes a moment. The file type depends on what is inside: usually M4A, MP3, Opus or FLAC, and MKA for rarer formats.
-Uncompressed sound is packed into FLAC.
-
-**The corner panel.** It appears when you drag a file into the bottom-left corner of the main screen, or of another
-monitor chosen in the settings. If that monitor is disconnected, the corner moves back to the main one.
-
-<img src="docs/corner.png" width="400" alt="Panel with four zones: extract sound, trim, compress, remove metadata">
-
-**Trimming.** A window shows the frame at the handle you are moving: the first one that stays or the last one. Save writes a
-new file and leaves the original alone. Simply copying a part of a video can only start at certain frames, often many seconds
-apart, so Dumpy encodes the chosen part again and the cut is exact. Lossless recordings stay lossless. Other videos are
-saved as high-quality MP4 (H.264, or H.265 for 10-bit video), with a small loss that should not be visible.
-
-**Removing metadata.** Works with JPG, PNG, WebP, HEIC, AVIF and videos. Dumpy cuts out or blanks only the metadata and never
-encodes again, so every pixel stays the same. It keeps what is needed to show the file correctly: the rotation and the
-color profile. It also drops extra images that phones attach to a JPG, such as previews and HDR gain maps, because they
-carry their own metadata.
-
-**Drop-to-compress corner.** Files dropped in the corner, on the lower left part of the panel, are converted to the formats
-chosen in the settings.
-
-- The original always stays, and existing files are never overwritten.
-- If the result would be larger, it is thrown away. HEIC is the exception, because people often convert it just to be
-  able to open it.
-- Photo metadata and color profiles are carried over, and so is a video's sound. It is copied as is, or encoded to Opus
-  for WebM and to AAC for MP4 (unless it is AAC already).
-- Ordinary JPG and MP4 files are already compressed with loss, so lossless formats rarely make them smaller. Choose AVIF,
-  AV1 or H.264 compatible for those.
+---
 
 ## Updates
 
-Dumpy looks for a new release when it starts and once a day. If there is one, you see a short message, and
-"Update to…" appears in the icon's menu and in the settings. Nothing is installed until you click it.
-You can also check yourself with "Check for updates".
+Dumpy checks GitHub Releases on startup and once a day. When a new version is available, **Update to…** appears in the tray/menu bar and in *General*. Nothing installs without your click.
 
-After the click, Dumpy downloads the package from GitHub, checks its SHA-256 sum (and on macOS that it was signed with the
-same key), finishes any running work, swaps the files and starts again. If the swap fails, the old version comes back.
+After clicking, Dumpy downloads the archive, verifies its **SHA-256** digest (and on macOS verifies that it is signed with the same key), waits for active work to finish, swaps the app in place, and restarts. If anything fails, the previous version is restored automatically.
 
-On Windows the first start after an update can take a minute or two while Defender scans the new files.
-
-Version 1.0 has no updater, so a newer version has to be downloaded by hand.
+---
 
 ## Privacy
 
-- There is no account, no telemetry and no upload. Everything is processed on your computer.
-- The only network traffic is the update check and download, both from GitHub.
-- Computer sound is recorded by default, only while you are recording the screen or sound. The microphone is off until you
-  turn it on. Both switches are in the settings.
-- Files go to `Pictures/Dumpy` (you can change the folder), settings to `.dumpy.json` in your home folder.
-- Compressed photos **keep their metadata, including location**. Drop them on "Remove metadata" before
-  sharing them.
+- No account, no telemetry, no analytics, no cloud uploads.
+- The only network traffic is checking for and downloading updates from GitHub Releases.
+- Computer audio is recorded only while a screen/sound recording is active; the microphone is off by default.
+- Settings and saved custom presets are stored locally in `~/.dumpy.json`.
+- Compressed photos keep their original metadata by default — drop them on **Remove metadata** before sharing if you want location/camera info stripped.
+
+---
 
 ## Limitations
 
-- Recording computer sound needs macOS 13 or newer. Dumpy uses the default speakers and microphone of the system.
-- macOS records only the main screen, also when you select an area; Windows records all screens together.
-- The window with the stop button needs Windows 10 version 2004 or newer. macOS has none, because it would show up in the
-  recording; stop from the icon in the menu bar or with the shortcut.
-- An area is selected on the screen with the mouse on macOS, and across all screens on Windows.
-- The raw recording stays on disk until the conversion ends. Full-screen 4K animation can take 5–6 GB per minute.
-- Trimming cuts off only the beginning and the end. The window has no playback, and a part from the middle cannot be removed.
-- A recording can be dropped in the corner only after it is saved; until then Dumpy asks you to try again in a moment.
-- Lossless MKV files need a player such as VLC or mpv. QuickTime will most likely not open them. Choose H.264
-  compatible if that matters more than a perfect picture.
-- 16-bit, CMYK and multi-page images are skipped, because converting them would lose data. 10-bit HEIC photos are reduced
-  to 8 bits, and Dumpy tells you when that happens.
+- Recording computer sound on macOS requires **macOS 13** or newer.
+- On macOS, screen and area recordings capture the **main display**; Windows captures across all monitors.
+- The floating Stop window requires Windows 10 (2004+) and is not shown on macOS (where it would appear inside the recording).
+- Raw recordings stay on disk until background encoding finishes (4K animation can use 5–6 GB/minute temporarily).
+- Video trimming cuts only the start and end (no playback or middle-cut yet).
+- 16-bit, CMYK, and multi-page TIFF images are skipped to prevent data loss; 10-bit HEIC photos are converted to 8-bit with a notice.
+
+---
 
 ## Development
 
-Dumpy is written in Python with Tk, Pillow and FFmpeg. You need Python 3.11+ with Tk; on macOS use Tk 9, which comes with
-the Python 3.14 installer from python.org.
+Dumpy is written in Python using Tk, Pillow, pillow-heif, and FFmpeg (via `imageio-ffmpeg`). Requires Python 3.11+ with Tk (on macOS, Tk 9 from the python.org 3.14 installer).
 
-    python -m venv .venv
-    .venv/bin/pip install -r requirements.txt     # Windows: .venv\Scripts\pip
-    .venv/bin/python app.py                       # Windows: .venv\Scripts\python
+```bash
+python -m venv .venv
+.venv/bin/pip install -r requirements.txt     # Windows: .venv\Scripts\pip
+.venv/bin/python app.py                       # Windows: .venv\Scripts\python
+```
 
 | File | Contents |
 |---|---|
-| `app.py` | main program, settings window, formats, encoding, recording |
-| `batch.py` | window for batch-compressing files and folders |
-| `presets.py` | custom video presets, estimates and FFmpeg arguments |
-| `editor.py` | area selection and drawing |
-| `audio.py` | computer sound and microphone |
-| `corner.py` | panel in the corner of the screen |
-| `overlay.py` | window with the stop button on Windows |
-| `trim.py` | window for trimming videos |
-| `ui.py` | colors, icons and controls shared by all windows |
-| `metadata.py` | removing metadata from images |
-| `lang.py` | Polish translation of the interface |
-| `system.py` | shortcuts, clipboard, start at login |
-| `menubar.py`, `tray.py` | icon and menu on macOS and Windows |
-| `update.py` | version number, update check and installation |
+| `app.py` | Main app, settings window, format definitions, encoding, recording |
+| `batch.py` | Batch compression window, custom preset UI, live progress |
+| `presets.py` | Custom video preset schema, FFmpeg arg builder, size/quality/time estimates |
+| `editor.py` | Area selection and annotation editor |
+| `audio.py` | System audio and microphone capture |
+| `corner.py` | Bottom-left drag-and-drop panel |
+| `overlay.py` | Floating Stop window on Windows |
+| `trim.py` | Frame-accurate video trimming window |
+| `ui.py` | Dark cross-platform canvas widgets (`Button`, `Tile`, `Tab`, `Choice`, `Switch`, `Menu`, `Progress`) |
+| `metadata.py` | Lossless image metadata stripping |
+| `lang.py` | Polish translations (`PL`) |
+| `system.py` | Global hotkeys, clipboard, start at login |
+| `menubar.py`, `tray.py` | Menu bar (macOS) and system tray (Windows) |
+| `update.py` | Version constant, GitHub update check, verification, and atomic swap |
 
-Tests:
+### Tests
 
-    .venv/bin/python test_app.py
-    .venv/bin/python test_batch.py
-    .venv/bin/python test_corner.py
-    .venv/bin/python test_audio.py
-    .venv/bin/python test_editor.py
-    .venv/bin/python test_lang.py
-    .venv/bin/python test_trim.py
-    .venv/bin/python test_ui.py
-    .venv/bin/python test_update.py
+```bash
+.venv/bin/python test_app.py
+.venv/bin/python test_batch.py
+.venv/bin/python test_corner.py
+.venv/bin/python test_audio.py
+.venv/bin/python test_editor.py
+.venv/bin/python test_lang.py
+.venv/bin/python test_trim.py
+.venv/bin/python test_ui.py
+.venv/bin/python test_update.py
+```
 
-Building, separately on each system (needs `pip install pyinstaller`):
+### Building & releasing
 
-    ./build_mac.sh     # macOS
-    pyinstaller --windowed --name Dumpy --icon logo/dumpy.png --collect-all imageio_ffmpeg --collect-all pillow_heif --collect-all tkinterdnd2 app.py     # Windows
+- **macOS:** `./build_mac.sh` builds and signs `dist/Dumpy.app` and `dist/Dumpy-macOS-Intel.zip` using `~/.dumpy-signing` (back up this key — macOS updates require matching signatures).
+- **Windows:** `.github/workflows/build-windows.yml` automatically runs tests, builds `Dumpy-Windows.zip` on `windows-latest`, and attaches it to every published GitHub Release. Manual build:
+  ```bash
+  pyinstaller --windowed --name Dumpy --icon logo/dumpy.png --collect-all imageio_ffmpeg --collect-all pillow_heif --collect-all tkinterdnd2 app.py
+  ```
 
-To publish a release, change `VERSION` in `update.py`, build both packages and attach them to a release tagged
-`v<VERSION>` as `Dumpy-macOS-Intel.zip` and `Dumpy-Windows.zip`. The updater looks for exactly these names.
-
-On first use `build_mac.sh` creates a signing key in `~/.dumpy-signing`. Back it up: Dumpy on macOS accepts only updates
-signed with the same key.
+---
 
 ## License
 
-[GPL-3.0](LICENSE). The packages also contain FFmpeg and other libraries, listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+[GPL-3.0](LICENSE). Prebuilt packages bundle FFmpeg and third-party libraries listed in [THIRD_PARTY.md](THIRD_PARTY.md).

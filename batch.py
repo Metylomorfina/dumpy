@@ -138,9 +138,11 @@ class BatchWindow:
             list_wrap, bg=ui.CARD, fg=ui.TEXT, selectbackground=ui.CONTROL, selectforeground=ui.TEXT,
             highlightthickness=0, bd=0, activestyle="none", height=8, width=68, font=ui.font())
         self.listbox.grid(row=0, column=0, sticky="nsew")
-        scroll = tk.Scrollbar(list_wrap, orient="vertical", command=self.listbox.yview, bg=ui.CARD, troughcolor=ui.CARD)
-        scroll.grid(row=0, column=1, sticky="ns")
-        self.listbox.configure(yscrollcommand=scroll.set)
+        self.scroll = tk.Scrollbar(list_wrap, orient="vertical", command=self.listbox.yview, bg=ui.CARD,
+                                   troughcolor=ui.CARD)
+        self.scroll.grid(row=0, column=1, sticky="ns")
+        self.scroll.grid_remove()
+        self.listbox.configure(yscrollcommand=self.scroll.set)
 
         # --- Format & destination settings ---
         opts = ui.frame(f)
@@ -535,6 +537,7 @@ class BatchWindow:
                 len(self.files), images, videos, format_size(total_size))
         else:
             self.summary["text"] = tr("No supported files selected.")
+        self.scroll.grid() if len(self.files) > 8 else self.scroll.grid_remove()
         self.progress.value = 0.0
         self.percent["text"] = ""
         if not self.running:

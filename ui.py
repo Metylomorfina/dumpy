@@ -311,7 +311,13 @@ class Menu(Button):
             return
         size = px(20)
         paint(self, [*self.outline(7 * U), *icon("open", w - size - px(8), (h - size) / 2, size, MUTED)])
-        self.create_text(px(12), h / 2, text=self._text, font=self.font, fill=self.color(), anchor="w")
+        max_w = max(0, w - size - px(24))
+        text = self._text
+        if text and self.font.measure(text) > max_w:
+            while len(text) > 1 and self.font.measure(text + "…") > max_w:
+                text = text[:-1]
+            text = text.rstrip() + "…"
+        self.create_text(px(12), h / 2, text=text, font=self.font, fill=self.color(), anchor="w")
 
 
 class Progress(tk.Canvas):
