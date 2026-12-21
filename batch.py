@@ -5,6 +5,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog
 
+import presets
 import ui
 from lang import tr, tr_option
 
@@ -61,9 +62,23 @@ def format_size(size_bytes):
     return f"{size_bytes} B"
 
 
+def estimate_text(spec):
+    saving, loss, time_est = presets.estimate(spec)
+    loss_part = tr("lossless") if loss == "none" else tr("loss: {}").format(tr_option(loss))
+    return f"{tr_option(saving)}, {loss_part}, {tr('time {}').format(time_est)}"
+
+
+AUDIO_LABELS = {
+    "aac": "AAC 256k",
+    "opus": "Opus 192k (MKV)",
+    "copy": "Copy original",
+    "none": "No sound",
+}
+
+
 class BatchWindow:
     def __init__(self, root, image_formats, video_formats, video_files, default_image, default_video, default_folder,
-                 compress_fn, on_close=None):
+                 compress_fn, custom_presets=None, on_presets_changed=None, on_close=None):
         self.image_formats = list(image_formats)
         self.video_formats = list(video_formats)
         self.video_files = set(video_files)
@@ -71,7 +86,12 @@ class BatchWindow:
         self.video_fmt = default_video
         self.folder = default_folder
         self.compress_fn = compress_fn
+        self.custom_presets = {k: presets.normalize(v) for k, v in (custom_presets or {}).items()}
+        self.on_presets_changed = on_presets_changed
         self.on_close = on_close
+        self.active_custom_name = None  # name of selected saved custom preset, or None
+        self.custom_open = False
+        self.custom_spec = dict(presets.DEFAULT_PRESET)
 
         self.picked_files = []
         self.picked_folders = []
@@ -133,15 +153,24 @@ class BatchWindow:
         self.image_menu.grid(row=0, column=1, columnspan=2, sticky="ew", pady=ui.px(4))
 
         ui.label(opts, tr("Videos")).grid(row=1, column=0, sticky="w", pady=ui.px(4), padx=(0, ui.px(14)))
-        self.video_menu = ui.Menu(opts, self.video_items, 440)
+        self.video_menu = ui.Menu(opts, self.video_items, 350)
         self.video_menu.text = format_label(self.video_fmt)
-        self.video_menu.grid(row=1, column=1, columnspan=2, sticky="ew", pady=ui.px(4))
+        self.video_menu.grid(row=1, column=1, sticky="ew", pady=ui.px(4))
+        self.custom_btn = ui.Button(opts, tr("Custom…"), self.toggle_custom)
+        self.custom_btn.grid(row=1, column=2, sticky="e", padx=(ui.px(10), 0), pady=ui.px(4))
 
-        ui.label(opts, tr("Save to")).grid(row=2, column=0, sticky="w", pady=ui.px(4), padx=(0, ui.px(14)))
+        # --- Expandable custom video preset panel (HandBrake-style) ---
+        self.custom_panel = ui.frame(opts, ui.CARD, padx=ui.px(12), pady=ui.px(10))
+        self.custom_panel.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(ui.px(4), ui.px(6)))
+        self.custom_panel.columnconfigure(1, weight=1)
+        self._build_custom_panel(self.custom_panel)
+        self.custom_panel.grid_remove()
+
+        ui.label(opts, tr("Save to")).grid(row=3, column=0, sticky="w", pady=ui.px(4), padx=(0, ui.px(14)))
         self.folder_label = ui.label(opts, self.folder, ui.MUTED, wraplength=ui.px(330), anchor="w")
-        self.folder_label.grid(row=2, column=1, sticky="w", pady=ui.px(4))
+        self.folder_label.grid(row=3, column=1, sticky="w", pady=ui.px(4))
         self.folder_btn = ui.Button(opts, tr("Change…"), self.pick_folder)
-        self.folder_btn.grid(row=2, column=2, sticky="e", padx=(ui.px(10), 0), pady=ui.px(4))
+        self.folder_btn.grid(row=3, column=2, sticky="e", padx=(ui.px(10), 0), pady=ui.px(4))
 
         # --- Progress bar & status ---
         prog_head = ui.frame(f)
@@ -165,9 +194,222 @@ class BatchWindow:
         self.start_btn.grid(row=0, column=2)
 
         self.editable = (self.add_files_btn, self.add_folder_btn, self.clear_btn, self.subfolders_switch,
-                         self.image_menu, self.video_menu, self.folder_btn)
+                         self.image_menu, self.video_menu, self.custom_btn, self.folder_btn,
+                         *self.custom_controls)
         self.refresh_files()
         self.tick()
+
+    def _build_custom_panel(self, p):
+        self.c_codec = tk.StringVar(value=self.custom_spec["codec"])
+        self.c_encoder = tk.StringVar(value=self.custom_spec["encoder"])
+        self.c_mode = tk.StringVar(value=self.custom_spec["mode"])
+        self.c_container = tk.StringVar(value=self.custom_spec["container"])
+        self.c_subtitles = tk.BooleanVar(value=self.custom_spec["subtitles"])
+        self.c_audio = self.custom_spec["audio"]
+        self.c_crf = self.custom_spec["crf"]
+        self.c_bitrate = self.custom_spec["bitrate"]
+        self.custom_controls = []
+
+        # Row 0: Codec + Encoder
+        r0 = ui.frame(p, ui.CARD)
+        r0.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, ui.px(6)))
+        ui.label(r0, tr("Codec"), ui.MUTED).grid(row=0, column=0, sticky="w", padx=(0, ui.px(8)))
+        cb = ui.tab_bar(r0)
+        cb.grid(row=0, column=1, sticky="w", padx=(0, ui.px(16)))
+        for i, (val, lbl) in enumerate((("h265", "H.265"), ("h264", "H.264"), ("av1", "AV1"), ("vp9", "VP9"))):
+            t = ui.Tab(cb, lbl, self.c_codec, val, self.on_custom_changed)
+            t.grid(row=0, column=i)
+            self.custom_controls.append(t)
+        ui.label(r0, tr("Encoder"), ui.MUTED).grid(row=0, column=2, sticky="w", padx=(0, ui.px(8)))
+        eb = ui.tab_bar(r0)
+        eb.grid(row=0, column=3, sticky="w")
+        self.enc_tabs = {}
+        for i, (val, lbl) in enumerate((("gpu", "GPU"), ("cpu", "CPU"))):
+            t = ui.Tab(eb, lbl, self.c_encoder, val, self.on_custom_changed)
+            t.grid(row=0, column=i)
+            self.enc_tabs[val] = t
+            self.custom_controls.append(t)
+
+        # Row 1: Quality mode (CRF / Bitrate) + value -/+
+        r1 = ui.frame(p, ui.CARD)
+        r1.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, ui.px(6)))
+        ui.label(r1, tr("Quality"), ui.MUTED).grid(row=0, column=0, sticky="w", padx=(0, ui.px(8)))
+        mb = ui.tab_bar(r1)
+        mb.grid(row=0, column=1, sticky="w", padx=(0, ui.px(12)))
+        for i, (val, lbl) in enumerate((("crf", "CRF"), ("bitrate", tr("Bitrate")))):
+            t = ui.Tab(mb, lbl, self.c_mode, val, self.on_custom_changed)
+            t.grid(row=0, column=i)
+            self.custom_controls.append(t)
+        self.minus_btn = ui.Button(r1, "−", lambda: self.step_value(-1), width=32)
+        self.minus_btn.grid(row=0, column=2, padx=(0, ui.px(4)))
+        self.val_var = tk.StringVar(value=str(self.c_bitrate))
+        self.val_entry = tk.Entry(r1, textvariable=self.val_var, width=5, justify="center",
+                                  bg=ui.CONTROL, fg=ui.TEXT, insertbackground=ui.TEXT, bd=0,
+                                  highlightthickness=1, highlightbackground=ui.HOVER, font=ui.font())
+        self.val_entry.grid(row=0, column=3, ipady=ui.px(4), padx=(0, ui.px(4)))
+        self.val_entry.bind("<FocusOut>", lambda e: self.read_value_entry())
+        self.val_entry.bind("<Return>", lambda e: self.read_value_entry())
+        self.plus_btn = ui.Button(r1, "+", lambda: self.step_value(1), width=32)
+        self.plus_btn.grid(row=0, column=4, padx=(0, ui.px(8)))
+        self.val_hint = ui.label(r1, "", ui.MUTED)
+        self.val_hint.grid(row=0, column=5, sticky="w")
+        self.custom_controls.extend((self.minus_btn, self.plus_btn))
+
+        # Row 2: Container + Audio + Subtitles
+        r2 = ui.frame(p, ui.CARD)
+        r2.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(0, ui.px(8)))
+        ui.label(r2, tr("Container"), ui.MUTED).grid(row=0, column=0, sticky="w", padx=(0, ui.px(8)))
+        ctb = ui.tab_bar(r2)
+        ctb.grid(row=0, column=1, sticky="w", padx=(0, ui.px(12)))
+        for i, (val, lbl) in enumerate(((".mp4", "MP4"), (".mkv", "MKV"))):
+            t = ui.Tab(ctb, lbl, self.c_container, val, self.on_custom_changed)
+            t.grid(row=0, column=i)
+            self.custom_controls.append(t)
+        ui.label(r2, tr("Sound"), ui.MUTED).grid(row=0, column=2, sticky="w", padx=(0, ui.px(6)))
+        self.audio_menu = ui.Menu(r2, self.audio_items, 145)
+        self.audio_menu.grid(row=0, column=3, sticky="w", padx=(0, ui.px(12)))
+        self.sub_switch = ui.Switch(r2, tr("Keep subtitles"), self.c_subtitles, self.on_custom_changed)
+        self.sub_switch.grid(row=0, column=4, sticky="w")
+        self.custom_controls.extend((self.audio_menu, self.sub_switch))
+
+        # Row 3: Live estimate (saving, quality loss, encoding time)
+        self.custom_estimate = ui.label(p, "", ui.MUTED, anchor="w")
+        self.custom_estimate.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(0, ui.px(8)))
+
+        # Row 4: Save / Delete custom preset
+        r3 = ui.frame(p, ui.CARD)
+        r3.grid(row=4, column=0, columnspan=2, sticky="ew")
+        r3.columnconfigure(1, weight=1)
+        ui.label(r3, tr("Preset name"), ui.MUTED).grid(row=0, column=0, sticky="w", padx=(0, ui.px(8)))
+        self.preset_name = tk.StringVar(value="")
+        self.name_entry = tk.Entry(r3, textvariable=self.preset_name, bg=ui.CONTROL, fg=ui.TEXT,
+                                   insertbackground=ui.TEXT, bd=0, highlightthickness=1,
+                                   highlightbackground=ui.HOVER, font=ui.font())
+        self.name_entry.grid(row=0, column=1, sticky="ew", ipady=ui.px(4), padx=(0, ui.px(8)))
+        self.save_preset_btn = ui.Button(r3, tr("Save preset"), self.save_custom_preset)
+        self.save_preset_btn.grid(row=0, column=2, padx=(0, ui.px(6)))
+        self.del_preset_btn = ui.Button(r3, tr("Delete"), self.delete_custom_preset)
+        self.del_preset_btn.grid(row=0, column=3)
+        self.custom_controls.extend((self.save_preset_btn, self.del_preset_btn))
+        self._sync_custom_ui()
+
+    def audio_items(self):
+        return [(tr(label), lambda k=key: self.set_audio_mode(k)) for key, label in AUDIO_LABELS.items()]
+
+    def set_audio_mode(self, key):
+        self.c_audio = key
+        self.on_custom_changed()
+
+    def step_value(self, delta):
+        self.read_value_entry()
+        if self.c_mode.get() == "crf":
+            self.c_crf = max(0, min(51, self.c_crf + delta))
+        else:
+            step = 2 if self.c_bitrate >= 10 else 1
+            self.c_bitrate = max(1, min(200, self.c_bitrate + delta * step))
+        self.on_custom_changed()
+
+    def read_value_entry(self):
+        try:
+            v = int(round(float(self.val_var.get().strip())))
+        except ValueError:
+            v = None
+        if v is not None:
+            if self.c_mode.get() == "crf":
+                self.c_crf = max(0, min(51, v))
+            else:
+                self.c_bitrate = max(1, min(200, v))
+        self.on_custom_changed()
+
+    def _current_spec(self):
+        return presets.normalize({
+            "codec": self.c_codec.get(),
+            "encoder": self.c_encoder.get(),
+            "mode": self.c_mode.get(),
+            "crf": self.c_crf,
+            "bitrate": self.c_bitrate,
+            "container": self.c_container.get(),
+            "audio": self.c_audio,
+            "subtitles": self.c_subtitles.get(),
+        })
+
+    def _load_spec_into_ui(self, spec):
+        s = presets.normalize(spec)
+        self.c_codec.set(s["codec"])
+        self.c_encoder.set(s["encoder"])
+        self.c_mode.set(s["mode"])
+        self.c_crf = s["crf"]
+        self.c_bitrate = s["bitrate"]
+        self.c_container.set(s["container"])
+        self.c_audio = s["audio"]
+        self.c_subtitles.set(s["subtitles"])
+        self._sync_custom_ui()
+
+    def _sync_custom_ui(self):
+        s = self._current_spec()
+        if s["encoder"] != self.c_encoder.get():
+            self.c_encoder.set(s["encoder"])
+        gpu_ok = s["codec"] in ("h265", "h264")
+        self.enc_tabs["gpu"].state(["!disabled" if gpu_ok and not self.running else "disabled"])
+        if s["mode"] == "crf":
+            self.val_var.set(str(s["crf"]))
+            self.val_hint["text"] = tr("(lower = better quality)")
+        else:
+            self.val_var.set(str(s["bitrate"]))
+            self.val_hint["text"] = "Mb/s"
+        self.audio_menu.text = tr(AUDIO_LABELS[s["audio"]])
+        mkv = s["container"] == ".mkv"
+        if not mkv and self.c_subtitles.get():
+            self.c_subtitles.set(False)
+        self.sub_switch.state(["!disabled" if mkv and not self.running else "disabled"])
+        self.del_preset_btn.state(["!disabled" if self.active_custom_name and not self.running else "disabled"])
+        self.custom_estimate["text"] = tr("Estimate: {}").format(estimate_text(s))
+
+    def on_custom_changed(self):
+        self.custom_spec = self._current_spec()
+        self._sync_custom_ui()
+        if self.custom_open:
+            self.video_fmt = dict(self.custom_spec)
+            prefix = f"★ {self.active_custom_name} — " if self.active_custom_name else f"{tr('Custom')} — "
+            self.video_menu.text = f"{prefix}{presets.describe(self.custom_spec)} ({estimate_text(self.custom_spec)})"
+
+    def toggle_custom(self):
+        self.custom_open = not self.custom_open
+        if self.custom_open:
+            self.custom_panel.grid()
+            self.custom_btn.text = tr("Hide")
+            self.on_custom_changed()
+        else:
+            self.custom_panel.grid_remove()
+            self.custom_btn.text = tr("Custom…")
+
+    def save_custom_preset(self):
+        self.read_value_entry()
+        name = self.preset_name.get().strip() or presets.describe(self.custom_spec)
+        self.custom_presets[name] = dict(self.custom_spec)
+        self.active_custom_name = name
+        self.preset_name.set(name)
+        if self.on_presets_changed:
+            self.on_presets_changed(dict(self.custom_presets))
+        self.video_fmt = dict(self.custom_spec)
+        self.video_menu.text = f"★ {name} — {presets.describe(self.custom_spec)} ({estimate_text(self.custom_spec)})"
+        self._sync_custom_ui()
+        if not self.running:
+            self.status["text"] = tr("Saved preset: {}").format(name)
+
+    def delete_custom_preset(self):
+        name = self.active_custom_name
+        if not name or name not in self.custom_presets:
+            return
+        del self.custom_presets[name]
+        self.active_custom_name = None
+        self.preset_name.set("")
+        if self.on_presets_changed:
+            self.on_presets_changed(dict(self.custom_presets))
+        self.set_video_format(self.video_formats[0])
+        self._sync_custom_ui()
+        if not self.running:
+            self.status["text"] = tr("Deleted preset: {}").format(name)
 
     def show(self):
         top = self.window
@@ -181,15 +423,42 @@ class BatchWindow:
         return [(format_label(fmt), lambda f=fmt: self.set_image_format(f)) for fmt in self.image_formats]
 
     def video_items(self):
-        return [(format_label(fmt), lambda f=fmt: self.set_video_format(f)) for fmt in self.video_formats]
+        items = [(format_label(fmt), lambda f=fmt: self.set_video_format(f)) for fmt in self.video_formats]
+        if self.custom_presets:
+            items.append(None)
+            for name, spec in self.custom_presets.items():
+                items.append((f"★ {name} — {presets.describe(spec)} ({estimate_text(spec)})",
+                              lambda n=name: self.select_custom_preset(n)))
+        items.append(None)
+        items.append((tr("Custom settings…"), self.open_custom_panel))
+        return items
+
+    def open_custom_panel(self):
+        if not self.custom_open:
+            self.toggle_custom()
+
+    def select_custom_preset(self, name):
+        spec = self.custom_presets[name]
+        self.active_custom_name = name
+        self.preset_name.set(name)
+        self.custom_spec = dict(spec)
+        self._load_spec_into_ui(spec)
+        self.video_fmt = dict(spec)
+        self.video_menu.text = f"★ {name} — {presets.describe(spec)} ({estimate_text(spec)})"
 
     def set_image_format(self, fmt):
         self.image_fmt = fmt
         self.image_menu.text = format_label(fmt)
 
     def set_video_format(self, fmt):
+        self.active_custom_name = None
         self.video_fmt = fmt
         self.video_menu.text = format_label(fmt)
+        if self.custom_open:
+            self.custom_open = False
+            self.custom_panel.grid_remove()
+            self.custom_btn.text = tr("Custom…")
+        self._sync_custom_ui()
 
     def pick_folder(self):
         folder = filedialog.askdirectory(parent=self.window, initialdir=self.folder)
@@ -251,7 +520,11 @@ class BatchWindow:
         state = ["disabled" if on else "!disabled"]
         for widget in self.editable:
             widget.state(state)
+        for entry in (self.val_entry, self.name_entry):
+            entry.configure(state="disabled" if on else "normal")
         self.close_btn.state(state)
+        if not on:
+            self._sync_custom_ui()
         if on:
             self.start_btn.primary = False
             self.start_btn.text = tr("Stop")

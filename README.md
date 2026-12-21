@@ -30,7 +30,8 @@ The interface is available in English and Polish.
   With more than one monitor, you choose in the settings which one has the corner.
   Dumpy writes a smaller copy and keeps the original. HEIC photos from an iPhone work too.
 - **Batch compression window:** open "Compress files…" from the icon's menu or the main window to pick multiple files or
-  a folder (with optional subfolders), choose the image and video formats and destination folder, and watch the progress bar.
+  a folder (with optional subfolders), choose a ready-made preset or configure and save custom video presets (codec, GPU/CPU,
+  CRF or bitrate, MP4/MKV, audio, subtitles, with live size/quality/time estimates), and watch the live progress bar.
 - **Extract sound from a video:** drop it on the upper left part of the same panel.
 - **Trim a video:** drop it on the upper right part, drag the two handles and save a copy without the beginning or the end.
 - **Remove metadata:** drop a photo or a video on the lower right part to get a copy without location, camera and dates. The
@@ -250,6 +251,7 @@ the Python 3.14 installer from python.org.
 |---|---|
 | `app.py` | main program, settings window, formats, encoding, recording |
 | `batch.py` | window for batch-compressing files and folders |
+| `presets.py` | custom video presets, estimates and FFmpeg arguments |
 | `editor.py` | area selection and drawing |
 | `audio.py` | computer sound and microphone |
 | `corner.py` | panel in the corner of the screen |

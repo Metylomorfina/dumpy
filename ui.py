@@ -296,8 +296,11 @@ class Menu(Button):
     def open(self):
         menu = tk.Menu(self, tearoff=False, bg=CONTROL, fg=TEXT, activebackground=HOVER, activeforeground=TEXT, bd=0,
                        activeborderwidth=0)
-        for text, command in self.items():
-            menu.add_command(label=text, command=command)
+        for item in self.items():
+            if item is None:
+                menu.add_separator()
+            else:
+                menu.add_command(label=item[0], command=item[1])
         menu.tk_popup(self.winfo_rootx(), self.winfo_rooty() + self.winfo_height())
 
     def draw(self):

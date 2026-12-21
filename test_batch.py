@@ -11,6 +11,7 @@ from PIL import Image
 import app
 import batch
 import lang
+import presets
 import ui
 
 # format_label in both languages
@@ -27,6 +28,28 @@ assert batch.format_size(500) == "500 B"
 assert batch.format_size(2500) == "2 KB"
 assert batch.format_size(3_500_000) == "3.5 MB"
 assert batch.format_size(1_500_000_000) == "1.50 GB"
+
+# presets unit tests
+norm = presets.normalize({"codec": "av1", "encoder": "gpu", "mode": "crf", "crf": 99, "bitrate": -5,
+                          "container": ".mp4", "audio": "copy", "subtitles": True})
+assert norm["encoder"] == "cpu" and norm["crf"] == 51 and norm["bitrate"] == 1 and not norm["subtitles"], norm
+assert presets.describe({"codec": "h265", "encoder": "gpu", "mode": "bitrate", "bitrate": 12, "container": ".mkv"}) == \
+    "H.265 GPU, 12 Mb/s, MKV"
+assert presets.estimate({"codec": "h265", "encoder": "gpu", "mode": "bitrate", "bitrate": 10}) == \
+    ("approx. −96%", "small", "0.5–1×")
+assert presets.estimate({"codec": "av1", "encoder": "cpu", "mode": "crf", "crf": 24}) == \
+    ("approx. −98%", "small", "6–9×")
+assert presets.estimate({"codec": "h264", "encoder": "cpu", "mode": "crf", "crf": 0}) == \
+    ("approx. −75%", "none", "1–2×")
+ext, attempts = presets.build_attempts(
+    {"codec": "h265", "encoder": "gpu", "mode": "bitrate", "bitrate": 10, "container": ".mkv",
+     "audio": "copy", "subtitles": True},
+    "Video: hevc, yuv420p10le\nAudio: truehd", mac=True)
+assert ext == ".mkv" and "hevc_videotoolbox" in attempts[0] and "p010le" in attempts[0] and "-c:s" in attempts[0], attempts
+ext_win, attempts_win = presets.build_attempts(
+    {"codec": "h265", "encoder": "gpu", "mode": "crf", "crf": 23, "container": ".mp4", "audio": "aac"},
+    "Video: h264, yuv420p", mac=False)
+assert ext_win == ".mp4" and any("hevc_nvenc" in a for a in attempts_win) and any("libx265" in a for a in attempts_win)
 
 with tempfile.TemporaryDirectory() as d:
     d = Path(d)
@@ -145,6 +168,33 @@ with tempfile.TemporaryDirectory() as d:
     else:
         assert cancel_ev.is_set(), "expected cancellation"
     assert set(out.iterdir()) == before_files, "partial file must be removed on cancel"
+
+    # custom video preset compression (H.265 CPU CRF in MKV)
+    custom_spec = {"codec": "h265", "encoder": "cpu", "mode": "crf", "crf": 26, "container": ".mkv",
+                   "audio": "none", "subtitles": True}
+    outcome, summary, before, after = app.compress_file_result(vid, out, webp, custom_spec)
+    assert outcome == "compressed" and ".mkv" in summary and after < before, (outcome, summary)
+
+    # custom preset UI: configure, save, select, delete
+    saved_presets = []
+    win.on_presets_changed = lambda p: saved_presets.append(dict(p))
+    win.toggle_custom()
+    assert win.custom_open and isinstance(win.video_fmt, dict)
+    win.c_codec.set("h265")
+    win.c_container.set(".mkv")
+    win.c_subtitles.set(True)
+    win.c_mode.set("bitrate")
+    win.c_bitrate = 8
+    win.on_custom_changed()
+    win.preset_name.set("My 4K MKV")
+    win.save_custom_preset()
+    assert "My 4K MKV" in win.custom_presets and saved_presets[-1]["My 4K MKV"]["bitrate"] == 8
+    win.set_video_format(list(app.VIDEO)[0])
+    assert not win.custom_open and isinstance(win.video_fmt, str)
+    win.select_custom_preset("My 4K MKV")
+    assert win.active_custom_name == "My 4K MKV" and isinstance(win.video_fmt, dict)
+    win.delete_custom_preset()
+    assert "My 4K MKV" not in win.custom_presets and win.active_custom_name is None
 
     win.clear_files()
     assert not win.files and win.start_btn.disabled

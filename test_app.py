@@ -49,7 +49,8 @@ with tempfile.TemporaryDirectory() as d:
     app.CONFIG.write_text('{"image": "unknown", "folder": "/mine"}', "utf-8")
     assert app.load_config() == {"image": next(iter(app.IMAGE)), "video": next(iter(app.VIDEO)), "folder": "/mine",
                                  "hotkeys": app.system.DEFAULT_HOTKEYS, "system_audio": app.audio.SYSTEM_AUDIO,
-                                 "microphone": False, "language": app.lang.system_language(), "monitor": ""}
+                                 "microphone": False, "language": app.lang.system_language(), "monitor": "",
+                                 "custom_presets": {}}
     app.CONFIG.write_text('{"monitor": "Monitor 2"}', "utf-8")
     assert app.load_config()["monitor"] == "Monitor 2"
     app.CONFIG.write_text('{"microphone": true, "system_audio": 1, "language": "xx"}', "utf-8")

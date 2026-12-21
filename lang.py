@@ -47,6 +47,7 @@ PL = {
     "H.264 max (MKV)": "H.264 maks. (MKV)",
     "none": "brak",
     "small": "mała",
+    "medium": "średnia",
     "not visible": "niewidoczna",
     # menu and shortcuts
     "Full-screen screenshot": "Zrzut całego ekranu",
@@ -171,6 +172,27 @@ PL = {
     "Done: {} compressed": "Gotowe: skompresowano {}",
     "{} skipped": "pominięto {}",
     "{} failed": "błędy: {}",
+    # custom video presets
+    "Custom…": "Własne…",
+    "Custom": "Własne",
+    "Custom settings…": "Własne ustawienia…",
+    "Codec": "Kodek",
+    "Encoder": "Koder",
+    "Quality": "Jakość",
+    "Bitrate": "Bitrate",
+    "(lower = better quality)": "(mniej = lepsza jakość)",
+    "Container": "Kontener",
+    "Keep subtitles": "Zachowaj napisy",
+    "AAC 256k": "AAC 256k",
+    "Opus 192k (MKV)": "Opus 192k (MKV)",
+    "Copy original": "Kopiuj oryginał",
+    "No sound": "Bez dźwięku",
+    "Preset name": "Nazwa presetu",
+    "Save preset": "Zapisz preset",
+    "Delete": "Usuń",
+    "Saved preset: {}": "Zapisano preset: {}",
+    "Deleted preset: {}": "Usunięto preset: {}",
+    "Estimate: {}": "Szacunkowo: {}",
 }
 
 

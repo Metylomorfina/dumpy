@@ -21,6 +21,7 @@ import batch
 import editor
 import lang
 import metadata
+import presets
 import system
 import trim
 import ui
@@ -111,7 +112,8 @@ def load_config():
            "folder": str(Path.home() / "Pictures" / "Dumpy"),
            "hotkeys": dict(system.DEFAULT_HOTKEYS),
            "system_audio": audio.SYSTEM_AUDIO, "microphone": False, "language": lang.system_language(),
-           "monitor": ""}  # the corner's monitor, empty = main
+           "monitor": "",  # the corner's monitor, empty = main
+           "custom_presets": {}}
     try:
         saved = json.loads(CONFIG.read_text("utf-8"))
         for key, valid in (("image", IMAGE), ("video", VIDEO), ("folder", None), ("monitor", None)):
@@ -125,6 +127,9 @@ def load_config():
                 cfg[key] = saved[key]
         if saved.get("language") in lang.LANGUAGES:
             cfg["language"] = saved["language"]
+        if isinstance(saved.get("custom_presets"), dict):
+            cfg["custom_presets"] = {k.strip(): presets.normalize(v) for k, v in saved["custom_presets"].items()
+                                     if isinstance(k, str) and k.strip() and isinstance(v, dict)}
         hotkeys = {k: c for k, c in saved.get("hotkeys", {}).items()
                    if k in cfg["hotkeys"] and system.valid_combo(c)}
         if len(set(hotkeys.values())) == len(hotkeys):
@@ -172,15 +177,7 @@ def parse_duration(info):
     return int(found[1]) * 3600 + int(found[2]) * 60 + float(found[3]) if found else 0.0
 
 
-def encode(src, dst, args, inputs=None, duration=0, on_progress=None, cancel=None):
-    codecs = {"gpu": GPU, "gpu_hevc": GPU_HEVC, "gpu_hevc10": GPU_HEVC10}
-    gpu = next((key for key in codecs if key in args), None)
-    # only the codec name is replaced, the remaining arguments are the same for every card
-    attempts = [[part for arg in args for part in (codec.split() if arg == gpu else [arg])]
-                for codec in (codecs[gpu] if gpu else [""])]
-    if "-tiles" in args:  # faster, but the encoder refuses small frames
-        tiles = args.index("-tiles")
-        attempts.append(args[:tiles] + args[tiles + 2:])
+def encode_attempts(src, dst, attempts, inputs=None, duration=0, on_progress=None, cancel=None, gpu=False):
     returncode, stderr = 1, ""
     for attempt in attempts:
         if cancel and cancel.is_set():
@@ -220,6 +217,19 @@ def encode(src, dst, args, inputs=None, duration=0, on_progress=None, cancel=Non
         dst.unlink(missing_ok=True)
         raise RuntimeError(tr("Conversion failed, the original stays: {}").format(src) + "\n" + stderr[-500:])
     (WITHOUT_GPU.add if gpu and any(c in attempt for c in ("libx264", "libx265")) else WITHOUT_GPU.discard)(dst)
+
+
+def encode(src, dst, args, inputs=None, duration=0, on_progress=None, cancel=None):
+    codecs = {"gpu": GPU, "gpu_hevc": GPU_HEVC, "gpu_hevc10": GPU_HEVC10}
+    gpu = next((key for key in codecs if key in args), None)
+    # only the codec name is replaced, the remaining arguments are the same for every card
+    attempts = [[part for arg in args for part in (codec.split() if arg == gpu else [arg])]
+                for codec in (codecs[gpu] if gpu else [""])]
+    if "-tiles" in args:  # faster, but the encoder refuses small frames
+        tiles = args.index("-tiles")
+        attempts.append(args[:tiles] + args[tiles + 2:])
+    encode_attempts(src, dst, attempts, inputs=inputs, duration=duration, on_progress=on_progress, cancel=cancel,
+                    gpu=bool(gpu))
 
 
 AUDIO = {".mkv": ["-c:a", "flac", "-sample_fmt", "s16"], ".webm": ["-c:a", "libopus", "-b:a", "192k"],
@@ -367,11 +377,21 @@ def compress_file_result(src, folder, image_fmt, video_fmt, on_progress=None, ca
     Returns (outcome, summary, before_bytes, after_bytes) where outcome is 'compressed' or 'skipped'."""
     check_dropped(src)
     is_video = src.suffix.lower() in VIDEO_FILES
-    ext, options = VIDEO[video_fmt] if is_video else IMAGE[image_fmt]
+    custom_video = is_video and isinstance(video_fmt, dict)
+    if custom_video:
+        info = file_info(src)
+        ext, attempts = presets.build_attempts(video_fmt, info, MAC)
+    else:
+        ext, options = VIDEO[video_fmt] if is_video else IMAGE[image_fmt]
     dst = reserve_path(folder, src.stem, ext)
     heic, note = False, ""
     try:
-        if is_video:
+        if custom_video:
+            size_cap = str(src.stat().st_size)
+            encode_attempts(src, dst, [[*a, "-fs", size_cap] for a in attempts],
+                            duration=parse_duration(info), on_progress=on_progress, cancel=cancel,
+                            gpu=presets.normalize(video_fmt)["encoder"] == "gpu")
+        elif is_video:
             compress_video(src, dst, options, on_progress=on_progress, cancel=cancel)
         else:
             heic, bits = compress_image(src, dst, options)
@@ -890,7 +910,9 @@ class App:
             return
         self.batch_window = batch.BatchWindow(
             self.root, IMAGE, VIDEO, VIDEO_FILES, self.cfg["image"], self.cfg["video"], self.cfg["folder"],
-            compress_file_result, on_close=lambda: setattr(self, "batch_window", None))
+            compress_file_result, custom_presets=self.cfg["custom_presets"],
+            on_presets_changed=lambda p: self.set_config("custom_presets", p),
+            on_close=lambda: setattr(self, "batch_window", None))
         self.batch_window.show()
         if MAC:
             activate()

@@ -4,11 +4,13 @@ import string
 from pathlib import Path
 
 import app
+import batch
 import corner
 import editor
 from lang import PL
 
-used = [*editor.HINTS.values(), *app.App.HOTKEY_ACTIONS.values(), *(zone[0] for zone in corner.ZONES.values())]
+used = [*editor.HINTS.values(), *app.App.HOTKEY_ACTIONS.values(), *(zone[0] for zone in corner.ZONES.values()),
+        *batch.AUDIO_LABELS.values()]
 for path in Path(__file__).parent.glob("*.py"):
     for node in ast.walk(ast.parse(path.read_text("utf-8"))):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "tr" \
