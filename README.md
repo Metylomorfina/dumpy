@@ -129,6 +129,7 @@ The numbers come from a few samples captured on a 4096×2560 screen. Your result
 | AV1, MP4 | about −98% | small | 6–9× |
 | H.264 compatible, MP4 | about −97% | small | 1× |
 | H.264 GPU, MP4 | about −92% | small | 0.5–1× |
+| H.265 GPU, MP4 | about −95% | small | 0.5–1× |
 
 Sound is stored as lossless FLAC in MKV, Opus 192 kb/s in WebM and AAC 256 kb/s in MP4. WebM does not allow a lossless
 audio format, so with VP9 only the picture is lossless.

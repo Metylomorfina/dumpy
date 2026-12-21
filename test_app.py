@@ -248,8 +248,12 @@ with tempfile.TemporaryDirectory() as d:
         pixel = subprocess.check_output([app.FFMPEG, "-v", "error", "-i", dst, "-vf", "format=gbrp,format=rgb24", "-frames:v",
                                          "1", "-f", "rawvideo", "-"])[:3]
         assert max(abs(a - b) for a, b in zip(pixel, (0xE0, 0x40, 0x20))) <= 4, (fmt, pixel)
-        assert "bt709" in app.file_info(dst), fmt
-    assert "h264 (High)" in app.file_info(dst) and "yuv420p" in app.file_info(dst) and "320x240" in app.file_info(dst)
+        info = app.file_info(dst)
+        assert "bt709" in info, fmt
+        if "H.264 GPU" in fmt:
+            assert "h264 (High)" in info and "yuv420p" in info and "320x240" in info, info
+        elif "H.265 GPU" in fmt:
+            assert "hevc" in info and "320x240" in info, info
     # cards that do not work: the processor takes over and the message says so
     gpu = list(app.VIDEO)[6]
     if app.MAC:  # every Mac has a hardware encoder, but it rejects very small pictures
@@ -273,6 +277,15 @@ with tempfile.TemporaryDirectory() as d:
     dropped = d / "dropped.mp4"  # sound that players cannot open in MP4 becomes AAC
     app.compress_video(d / "yuv420p.mkv", dropped, app.VIDEO[compatible][1])
     assert "Audio: aac" in app.file_info(dropped)
+    # 10-bit HDR10 stays 10-bit HDR10 with H.265 GPU
+    hevc_gpu = list(app.VIDEO)[7]
+    hdr_in, hdr_out = d / "hdr10.mkv", d / "hdr10.mp4"
+    subprocess.run([app.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x240:d=0.5",
+                    "-vf", "setparams=color_trc=smpte2084:color_primaries=bt2020:colorspace=bt2020nc",
+                    "-pix_fmt", "yuv420p10le", "-c:v", "libx265", "-x265-params", "log-level=error", hdr_in], check=True)
+    app.compress_video(hdr_in, hdr_out, app.VIDEO[hevc_gpu][1])
+    hdr_info = app.file_info(hdr_out)
+    assert "hevc (Main 10)" in hdr_info and "yuv420p10le" in hdr_info and "smpte2084" in hdr_info, hdr_info
 
     if app.MAC:
         app.system.AGENT = d / "agents" / "x.plist"

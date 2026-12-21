@@ -71,14 +71,27 @@ VIDEO = {
                 "-movflags +faststart" + COLORS),
     "H.264 GPU (MP4): approx. −92%, loss small, time 0.5–1×": (
         ".mp4", "-vf crop=trunc(iw/2)*2:trunc(ih/2)*2 -c:v gpu -pix_fmt nv12 -movflags +faststart" + COLORS),
+    "H.265 GPU (MP4): approx. −95%, loss small, time 0.5–1×": (
+        ".mp4", "-vf crop=trunc(iw/2)*2:trunc(ih/2)*2 -c:v gpu_hevc -movflags +faststart" + COLORS),
 }
-# What encode() tries in place of "gpu", in this order. The processor comes last: the card may be missing, have an old
-# driver or not accept the size (NVIDIA: H.264 up to 4096 pixels wide).
-# Intel Macs have no constant quality; 15 Mb/s was enough for a film on a full 4096×2560 screen.
+# What encode() tries in place of "gpu" / "gpu_hevc" / "gpu_hevc10", in this order. The processor comes last: the card
+# may be missing, have an old driver or not accept the size (NVIDIA: H.264 up to 4096 pixels wide).
+# Intel Macs have no constant quality; 15 Mb/s (H.264) and 10 Mb/s (H.265) are enough for 4K.
 GPU = [*(["h264_videotoolbox -b:v 15M"] if MAC else [
     "h264_nvenc -preset p4 -tune hq -rc vbr -cq 21 -b:v 0 -profile:v high",
     "h264_qsv -global_quality 21 -profile:v high",
     "h264_amf -rc cqp -qp_i 21 -qp_p 21 -profile:v high"]), "libx264 -preset veryfast -crf 20"]
+GPU_HEVC = [*(["hevc_videotoolbox -pix_fmt nv12 -b:v 10M -tag:v hvc1"] if MAC else [
+    "hevc_nvenc -pix_fmt nv12 -preset p4 -tune hq -rc vbr -cq 23 -b:v 0 -tag:v hvc1",
+    "hevc_qsv -pix_fmt nv12 -global_quality 23 -tag:v hvc1",
+    "hevc_amf -pix_fmt nv12 -rc cqp -qp_i 23 -qp_p 23 -tag:v hvc1"]),
+    "libx265 -pix_fmt yuv420p -preset fast -crf 22 -tag:v hvc1 -x265-params log-level=error",
+    "libx264 -pix_fmt yuv420p -preset veryfast -crf 20"]  # HEVC encoders refuse tiny (<64 px) areas
+GPU_HEVC10 = [*(["hevc_videotoolbox -profile:v main10 -pix_fmt p010le -b:v 10M -tag:v hvc1"] if MAC else [
+    "hevc_nvenc -profile:v main10 -pix_fmt p010le -preset p4 -tune hq -rc vbr -cq 23 -b:v 0 -tag:v hvc1",
+    "hevc_qsv -profile:v main10 -pix_fmt p010le -global_quality 23 -tag:v hvc1",
+    "hevc_amf -profile:v main10 -pix_fmt p010le -rc cqp -qp_i 23 -qp_p 23 -tag:v hvc1"]),
+    "libx265 -pix_fmt yuv420p10le -preset fast -crf 22 -tag:v hvc1 -x265-params log-level=error"]
 WITHOUT_GPU = set()  # files that were to be encoded by the graphics card, but the processor had to do it
 VIDEO_FILES = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".mpg", ".mpeg", ".ts", ".mts"}
 
@@ -151,10 +164,11 @@ def save_image(im, folder, fmt):
 
 
 def encode(src, dst, args, inputs=None):
-    gpu = "gpu" in args
+    codecs = {"gpu": GPU, "gpu_hevc": GPU_HEVC, "gpu_hevc10": GPU_HEVC10}
+    gpu = next((key for key in codecs if key in args), None)
     # only the codec name is replaced, the remaining arguments are the same for every card
-    attempts = [[part for arg in args for part in (codec.split() if arg == "gpu" else [arg])]
-                for codec in (GPU if gpu else [""])]
+    attempts = [[part for arg in args for part in (codec.split() if arg == gpu else [arg])]
+                for codec in (codecs[gpu] if gpu else [""])]
     if "-tiles" in args:  # faster, but the encoder refuses small frames
         tiles = args.index("-tiles")
         attempts.append(args[:tiles] + args[tiles + 2:])
@@ -168,7 +182,7 @@ def encode(src, dst, args, inputs=None):
     if r.returncode:
         dst.unlink(missing_ok=True)
         raise RuntimeError(tr("Conversion failed, the original stays: {}").format(src) + "\n" + r.stderr[-500:])
-    (WITHOUT_GPU.add if gpu and attempt is attempts[-1] else WITHOUT_GPU.discard)(dst)
+    (WITHOUT_GPU.add if gpu and any(c in attempt for c in ("libx264", "libx265")) else WITHOUT_GPU.discard)(dst)
 
 
 AUDIO = {".mkv": ["-c:a", "flac", "-sample_fmt", "s16"], ".webm": ["-c:a", "libopus", "-b:a", "192k"],
@@ -375,6 +389,8 @@ def compress_video(src, dst, args):
     if not re.search(r"Video: [^\n]*?, (gbr|rgb|bgr|argb|abgr|pal8)", info):
         # ordinary videos are YUV, converting to RGB would change the pixels; they also keep their own color space
         args = args.replace("libx264rgb", "libx264").replace("-pix_fmt gbrp ", "").replace(COLORS, "")
+    if "gpu_hevc" in args and re.search(r"yuv\w+1[02]le", info):  # keep 10-bit HDR intact
+        args = args.replace("gpu_hevc", "gpu_hevc10")
     audio = ["-c:a", "libopus", "-b:a", "192k"] if dst.suffix == ".webm" else ["-c:a", "copy"]
     if dst.suffix == ".mp4" and any(codec != "aac" for codec in re.findall(r": Audio: (\w+)", info)):
         audio = AUDIO[".mp4"]  # many players cannot open FLAC or Opus in MP4

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from lang import tr
 
-VERSION = "1.11"
+VERSION = "1.12"
 MAC = sys.platform == "darwin"
 LATEST = "https://api.github.com/repos/Metylomorfina/dumpy/releases/latest"
 ASSET = "Dumpy-macOS-Intel.zip" if MAC else "Dumpy-Windows.zip"
