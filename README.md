@@ -113,7 +113,7 @@ Open **Compress files…** from the menu bar / tray icon or from the bottom-righ
 
 Drag one or more files into the **bottom-left corner** of your screen to reveal the 4-zone action panel (on multi-monitor setups, choose which monitor hosts the corner in *General*):
 
-<p align="center"><img src="docs/corner.png" width="420" alt="Corner panel with four zones: extract sound, trim, compress, remove metadata"></p>
+<p align="center"><img src="docs/corner-demo.gif" width="680" alt="Dragging a file into Dumpy's bottom-left drop corner to compress it"></p>
 
 | Zone | What it does |
 |---|---|
