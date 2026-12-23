@@ -2,7 +2,7 @@
 <h1 align="center">Dumpy</h1>
 <p align="center">
   Screenshots, screen recordings, and batch media compression — small from the start.<br>
-  100% local, no account, for macOS and Windows.
+  100% local, no account, for macOS, Windows, and Linux.
 </p>
 <p align="center">
   <a href="https://github.com/Metylomorfina/dumpy/releases/latest"><b>Download the latest version</b></a>
@@ -38,14 +38,14 @@ The interface is available in **English** and **Polish**.
 - **Full-screen and area screenshots**, saved directly as lossless WebP or high-efficiency AVIF — no PNG to convert later.
 - **Built-in annotation editor:** pen, line, arrow, rectangle, highlighter, text (8 colors, undo), and a coarse mosaic tool to hide passwords, names, or faces. Save to disk or copy straight to the clipboard.
 - **Screen and area recording** at 30 fps, recorded losslessly and compressed in the background after you stop.
-- **System audio & microphone:** record computer sound, your microphone, or both mixed together without installing any virtual audio driver (ScreenCaptureKit on macOS, WASAPI loopback on Windows).
+- **System audio & microphone:** record computer sound, your microphone, or both mixed together without installing any virtual audio driver (ScreenCaptureKit on macOS, WASAPI loopback on Windows, PipeWire/PulseAudio on Linux).
 - **Sound-only recording** saved as lossless FLAC.
 - **Floating Stop window on Windows:** a compact always-on-top indicator with a blinking red dot and Stop button that stays invisible in the recording.
 
 ### Batch Compression & Media Tools
 - **Batch compression window (*Compress files…*):** select multiple images/videos or entire folders (with optional recursive subfolders), pick a built-in preset or build and save your own custom video presets, and monitor progress in real time.
 - **Custom video presets (HandBrake-style):** configure codec (`H.265`, `H.264`, `AV1`, `VP9`), encoder (`GPU` / `CPU`), quality (`CRF` or `Bitrate` in Mb/s), container (`MP4` / `MKV`), audio (`AAC 256k`, `Opus 192k`, `Copy original`, `No sound`), and keeping subtitles in MKV — with live size, quality loss, and encoding time estimates.
-- **Hardware H.265 (HEVC) with 10-bit HDR10:** uses VideoToolbox (including Apple T2 / Apple Silicon engines on macOS) and NVENC / QSV / AMF on Windows to compress 4K HDR videos quickly while keeping 10-bit HDR metadata intact.
+- **Hardware H.265 (HEVC) with 10-bit HDR10:** uses VideoToolbox (including Apple T2 / Apple Silicon engines on macOS), NVENC / QSV / AMF on Windows, and VA-API on Linux to compress 4K HDR videos quickly while keeping 10-bit HDR metadata intact.
 - **Drop-to-compress corner:** drag files into the bottom-left corner of your chosen monitor to **compress**, **extract audio**, **trim videos**, or **strip metadata** (EXIF/GPS/camera info) without touching the originals.
 
 ### Everyday Polish
@@ -86,6 +86,32 @@ tccutil reset ScreenCapture local.dumpy
 ```
 
 </details>
+
+### Linux (CachyOS / Arch, KDE Plasma 6 Wayland)
+*(Tested on CachyOS with KDE Plasma 6 on Wayland)*
+
+1. Download `Dumpy-x86_64.AppImage` from Releases and make it executable:
+   ```bash
+   chmod +x Dumpy-x86_64.AppImage
+   ./Dumpy-x86_64.AppImage
+   ```
+   *(If FUSE2 is not installed, run with `--appimage-extract-and-run`.)*
+2. On first global shortcut registration or screen recording, approve the native KDE portal dialog (`GlobalShortcuts` / `ScreenCast`). Dumpy remembers your chosen screen via `restore_token`, so subsequent recordings start immediately.
+
+**System requirements for Linux** (Arch / CachyOS):
+- `ffmpeg` (for encoding and VA-API hardware acceleration)
+- `spectacle` (or `grim`) for screenshots
+- `wl-clipboard` (`wl-copy`) or `xclip` for copying images to the clipboard
+- `pipewire-pulse` (`parec`, `pactl`) for computer sound and microphone recording
+- `gstreamer` + `gst-plugin-pipewire` (`gst-launch-1.0`) for Wayland `ScreenCast` recording
+- `xdg-desktop-portal` + `xdg-desktop-portal-kde` (for `GlobalShortcuts` and `ScreenCast`)
+- `gtk-layer-shell` + `python-gobject` + `python-dbus` (for the native Wayland drop-to-compress corner and system tray icon)
+- `tk` + `python-pillow` (when running from source)
+
+On Arch / CachyOS, install the runtime packages with:
+```bash
+sudo pacman -S tk wl-clipboard gtk-layer-shell ffmpeg spectacle pipewire-pulse gst-plugin-pipewire python-gobject python-dbus python-pillow
+```
 
 ---
 
@@ -206,7 +232,7 @@ Estimates below were measured on a 4096×2560 screen (macOS, i7-9750H): screensh
 - **Recordings:** recorded in two stages so strong compression never drops frames:
   1. FFmpeg captures a fast lossless `.raw.mkv` while recording.
   2. After you stop, Dumpy encodes it in the background at low CPU priority and deletes the raw file only after encoding succeeds.
-- **Hardware encoding (GPU):** uses **VideoToolbox** on macOS (Intel Quick Sync / AMD / Apple T2 / Apple Silicon) and tries **NVENC → QSV → AMF** on Windows. If hardware encoding fails (unsupported dimensions, old driver, missing GPU), Dumpy automatically falls back to CPU (`libx264` / `libx265`) and lets you know.
+- **Hardware encoding (GPU):** uses **VideoToolbox** on macOS (Intel Quick Sync / AMD / Apple T2 / Apple Silicon), **NVENC → QSV → AMF** on Windows, and **VA-API** (`h264_vaapi` / `hevc_vaapi`) on Linux. If hardware encoding fails (unsupported dimensions, old driver, missing GPU), Dumpy automatically falls back to CPU (`libx264` / `libx265`) and lets you know.
 - **10-bit HDR:** when compressing 10-bit YUV sources with `H.265 GPU` or custom H.265/AV1/VP9 presets, Dumpy automatically switches to 10-bit profiles (`main10` / `p010le` / `yuv420p10le`) so HDR10 color primaries and mastering metadata stay intact.
 - **Audio sync:** ScreenCaptureKit (macOS) and WASAPI loopback (Windows) attach system timestamps to every audio block and video frame so gaps are filled with silence and audio never drifts out of sync.
 
@@ -285,6 +311,7 @@ python -m venv .venv
 ### Building & releasing
 
 - **macOS:** `./build_mac.sh` builds and signs `dist/Dumpy.app` and `dist/Dumpy-macOS-Intel.zip` using `~/.dumpy-signing` (back up this key — macOS updates require matching signatures).
+- **Linux:** `./build_linux.sh` builds `dist/Dumpy-x86_64.AppImage`. `.github/workflows/build-linux.yml` automatically builds and attaches it to every published GitHub Release.
 - **Windows:** `.github/workflows/build-windows.yml` automatically runs tests, builds `Dumpy-Windows.zip` on `windows-latest`, and attaches it to every published GitHub Release. Manual build:
   ```bash
   pyinstaller --windowed --name Dumpy --icon logo/dumpy.png --collect-all imageio_ffmpeg --collect-all pillow_heif --collect-all tkinterdnd2 app.py

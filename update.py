@@ -12,7 +12,7 @@ from pathlib import Path
 
 from lang import tr
 
-VERSION = "1.15"
+VERSION = "1.15.1"
 MAC = sys.platform == "darwin"
 LINUX = sys.platform.startswith("linux")
 LATEST = "https://api.github.com/repos/Metylomorfina/dumpy/releases/latest"
