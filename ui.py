@@ -9,6 +9,7 @@ from PIL import Image, ImageTk
 from editor import arc, rounded, shape_mask
 
 MAC = sys.platform == "darwin"
+LINUX = sys.platform.startswith("linux")
 BG, CARD, CONTROL, HOVER, PRESSED = "#1e1e1e", "#282828", "#363636", "#454545", "#2e2e2e"
 TEXT, MUTED, DIM, ACCENT = "#f2f2f2", "#a6a6a6", "#6e6e6e", "#ffffff"
 ICONS = {  # polylines on a 32×32 grid
@@ -28,9 +29,26 @@ ICONS = {  # polylines on a 32×32 grid
 U = 1  # pixels per unit; more than 1 on scaled Windows displays
 
 
+def _linux_scale(root):
+    import re
+    import shutil
+    import subprocess
+    if shutil.which("xrdb"):
+        out = subprocess.run(["xrdb", "-query"], capture_output=True, text=True, errors="replace").stdout
+        m = re.search(r"Xft\.dpi:\s*([\d.]+)", out)
+        if m:
+            return max(1.0, float(m[1]) / 96.0)
+    return max(1.0, root.winfo_fpixels("1i") / 96.0)
+
+
 def setup(root):
     global U
-    U = 1 if MAC else max(1, root.winfo_fpixels("1i") / 96)
+    if MAC:
+        U = 1
+    elif LINUX:
+        U = _linux_scale(root)  # Xft already scales Tk fonts; match widget geometry to the same DPI
+    else:
+        U = max(1, root.winfo_fpixels("1i") / 96)
     root["bg"] = BG
     if MAC:  # the title bar and menus
         from AppKit import NSAppearance, NSApplication
@@ -50,7 +68,7 @@ def font(bold=False):
 
 def dress(window):
     """Dark title bar on Windows; for a window without one, rounded corners (Windows 11)."""
-    if MAC:
+    if MAC or LINUX:
         return
     import ctypes
     window.update_idletasks()

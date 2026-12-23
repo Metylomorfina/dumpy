@@ -1,9 +1,15 @@
-"""Global hotkeys, clipboard and autostart (Windows, macOS)."""
+"""Global hotkeys, clipboard and autostart (Windows, macOS, Linux)."""
 import ctypes
 import io
+import os
 import plistlib
 import queue
+import re
+import shutil
+import socket
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -11,6 +17,7 @@ from pathlib import Path
 from lang import tr
 
 MAC = sys.platform == "darwin"
+LINUX = sys.platform.startswith("linux")
 # like the system's ⌘⇧3/4/5 on a Mac, but with Ctrl
 DEFAULT_HOTKEYS = {"full": "Ctrl+Shift+3", "region": "Ctrl+Shift+4", "record": "Ctrl+Shift+5",
                    "record_region": "Ctrl+Shift+6", "record_sound": "Ctrl+Shift+9"}
@@ -23,6 +30,15 @@ if MAC:
         "9": 25, "7": 26, "8": 28, "0": 29, "O": 31, "U": 32, "I": 34, "P": 35, "L": 37, "J": 38, "K": 40,
         "N": 45, "M": 46, "F1": 122, "F2": 120, "F3": 99, "F4": 118, "F5": 96, "F6": 97, "F7": 98, "F8": 100,
         "F9": 101, "F10": 109, "F11": 103, "F12": 111}
+elif LINUX:
+    MODIFIERS = {"Ctrl": (4, 0x2), "Alt": (8, 0x1), "Shift": (1, 0x4)}
+    # Standard X11/XWayland evdev+8 keycodes so Shift+3 is still "3" regardless of layout symbols
+    KEYS = (dict(zip("1234567890", range(10, 20)))
+            | dict(zip("QWERTYUIOP", range(24, 34)))
+            | dict(zip("ASDFGHJKL", range(38, 47)))
+            | dict(zip("ZXCVBNM", range(52, 59)))
+            | {f"F{i}": 66 + i for i in range(1, 11)}
+            | {"F11": 95, "F12": 96})
 else:
     MODIFIERS = {"Ctrl": (4, 0x2), "Alt": (0x20000, 0x1), "Shift": (1, 0x4)}
     KEYS = {c: ord(c) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"} | {f"F{i}": 0x6F + i for i in range(1, 13)}
@@ -151,6 +167,109 @@ if MAC:
             AGENT.write_bytes(plistlib.dumps(_agent()))
         else:
             AGENT.unlink(missing_ok=True)
+
+elif LINUX:
+    from hotkeys_linux import Hotkeys  # noqa: F401
+    _SINGLE_SOCKET = None
+
+    def copy_image(im):
+        png = io.BytesIO()
+        im.save(png, "PNG", compress_level=1, icc_profile=im.info.get("icc_profile"))
+        data = png.getvalue()
+        if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-copy"):
+            cmd = ["wl-copy", "--type", "image/png"]
+        elif shutil.which("xclip"):
+            cmd = ["xclip", "-selection", "clipboard", "-t", "image/png"]
+        else:
+            raise OSError(tr("install wl-clipboard (wl-copy) or xclip to copy images"))
+        r = subprocess.run(cmd, input=data, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        if r.returncode:
+            raise OSError(r.stderr.decode(errors="replace").strip() or tr("the clipboard rejected the image"))
+
+    def monitors():
+        """(name, (x0, y0, x1, y1) in pixels) of every monitor, the main one first."""
+        if shutil.which("kscreen-doctor"):
+            out = subprocess.run(["kscreen-doctor", "-o"], capture_output=True, text=True, errors="replace").stdout
+            clean = re.sub(r"\x1b\[[0-9;]*m", "", out)
+            found = []
+            name, geom, priority = None, None, 99
+            for line in clean.splitlines():
+                m_out = re.match(r"Output:\s+\d+\s+(\S+)", line)
+                if m_out:
+                    if name and geom:
+                        found.append((priority, name, geom))
+                    name, geom, priority = m_out[1], None, 99
+                elif "Geometry:" in line:
+                    m_g = re.search(r"Geometry:\s*(-?\d+),(-?\d+)\s+(\d+)x(\d+)", line)
+                    if m_g:
+                        x, y, w, h = map(int, m_g.groups())
+                        geom = (x, y, x + w, y + h)
+                elif "priority " in line:
+                    m_p = re.search(r"priority\s+(\d+)", line)
+                    if m_p:
+                        priority = int(m_p[1])
+            if name and geom:
+                found.append((priority, name, geom))
+            if found:
+                return [(n, g) for _, n, g in sorted(found)]
+        return []
+
+    def single_instance(on_second_start):
+        """False if Dumpy is already running; that copy then gets on_second_start."""
+        global _SINGLE_SOCKET
+        sock_path = Path(tempfile.gettempdir()) / f"dumpy-{os.getuid()}.sock"
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            client.connect(str(sock_path))
+            client.sendall(b"show")
+            client.close()
+            return False
+        except OSError:
+            client.close()
+        sock_path.unlink(missing_ok=True)
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(str(sock_path))
+        server.listen(1)
+        _SINGLE_SOCKET = server
+
+        def wait():
+            while True:
+                try:
+                    conn, _ = server.accept()
+                    conn.close()
+                    on_second_start()
+                except OSError:
+                    break
+
+        threading.Thread(target=wait, daemon=True).start()
+        return True
+
+    AUTOSTART = Path.home() / ".config" / "autostart" / "dumpy.desktop"
+
+    def _desktop_entry():
+        script = Path(__file__).resolve().parent / "app.py"
+        exec_cmd = f'"{sys.executable}"' if getattr(sys, "frozen", False) else f'"{sys.executable}" "{script}"'
+        return (
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=Dumpy\n"
+            f"Exec={exec_cmd}\n"
+            "Terminal=false\n"
+            "X-GNOME-Autostart-enabled=true\n"
+        )
+
+    def autostart_enabled():
+        try:
+            return AUTOSTART.read_text("utf-8") == _desktop_entry()
+        except OSError:
+            return False
+
+    def set_autostart(on):
+        if on:
+            AUTOSTART.parent.mkdir(parents=True, exist_ok=True)
+            AUTOSTART.write_text(_desktop_entry(), "utf-8")
+        else:
+            AUTOSTART.unlink(missing_ok=True)
 
 else:
     import winreg

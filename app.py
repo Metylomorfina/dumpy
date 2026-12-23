@@ -1,7 +1,9 @@
-"""Screenshots and screen recordings saved straight to space-saving formats (Windows, macOS)."""
+"""Screenshots and screen recordings saved straight to space-saving formats (Windows, macOS, Linux)."""
 import json
+import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -32,16 +34,19 @@ from lang import tr, tr_option
 pillow_heif.register_heif_opener()
 
 MAC = sys.platform == "darwin"
-FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+LINUX = sys.platform.startswith("linux")
+FFMPEG = (shutil.which("ffmpeg") if LINUX else None) or imageio_ffmpeg.get_ffmpeg_exe()
 if MAC:
     from menubar import MenuBar, activate, mouse_screen
+elif LINUX:
+    from tray import MenuBar
 else:
     from overlay import Overlay
     from tray import MenuBar
-NO_WINDOW = 0 if MAC else subprocess.CREATE_NO_WINDOW
+NO_WINDOW = 0 if (MAC or LINUX) else subprocess.CREATE_NO_WINDOW
 # background conversion runs at low priority so that it does not slow the computer down
-NICE = ["nice", "-n", "10"] if MAC else []
-LOW_PRIORITY = 0 if MAC else subprocess.BELOW_NORMAL_PRIORITY_CLASS
+NICE = ["nice", "-n", "10"] if (MAC or LINUX) else []
+LOW_PRIORITY = 0 if (MAC or LINUX) else subprocess.BELOW_NORMAL_PRIORITY_CLASS
 CONFIG = Path.home() / ".dumpy.json"
 
 # Estimates measured on a 4096×2560 screen (macOS, i7-9750H): screenshots relative to PNG, recordings to
@@ -79,16 +84,19 @@ VIDEO = {
 # may be missing, have an old driver or not accept the size (NVIDIA: H.264 up to 4096 pixels wide).
 # Intel Macs have no constant quality; 15 Mb/s (H.264) and 10 Mb/s (H.265) are enough for 4K.
 GPU = [*(["h264_videotoolbox -b:v 15M"] if MAC else [
+    "h264_vaapi -qp 21 -profile:v high"] if LINUX else [
     "h264_nvenc -preset p4 -tune hq -rc vbr -cq 21 -b:v 0 -profile:v high",
     "h264_qsv -global_quality 21 -profile:v high",
     "h264_amf -rc cqp -qp_i 21 -qp_p 21 -profile:v high"]), "libx264 -preset veryfast -crf 20"]
 GPU_HEVC = [*(["hevc_videotoolbox -pix_fmt nv12 -b:v 10M -tag:v hvc1"] if MAC else [
+    "hevc_vaapi -qp 23 -tag:v hvc1"] if LINUX else [
     "hevc_nvenc -pix_fmt nv12 -preset p4 -tune hq -rc vbr -cq 23 -b:v 0 -tag:v hvc1",
     "hevc_qsv -pix_fmt nv12 -global_quality 23 -tag:v hvc1",
     "hevc_amf -pix_fmt nv12 -rc cqp -qp_i 23 -qp_p 23 -tag:v hvc1"]),
     "libx265 -pix_fmt yuv420p -preset fast -crf 22 -tag:v hvc1 -x265-params log-level=error",
     "libx264 -pix_fmt yuv420p -preset veryfast -crf 20"]  # HEVC encoders refuse tiny (<64 px) areas
 GPU_HEVC10 = [*(["hevc_videotoolbox -profile:v main10 -pix_fmt p010le -b:v 10M -tag:v hvc1"] if MAC else [
+    "hevc_vaapi -profile:v main10 -qp 23 -tag:v hvc1"] if LINUX else [
     "hevc_nvenc -profile:v main10 -pix_fmt p010le -preset p4 -tune hq -rc vbr -cq 23 -b:v 0 -tag:v hvc1",
     "hevc_qsv -profile:v main10 -pix_fmt p010le -global_quality 23 -tag:v hvc1",
     "hevc_amf -profile:v main10 -pix_fmt p010le -rc cqp -qp_i 23 -qp_p 23 -tag:v hvc1"]),
@@ -184,6 +192,16 @@ def encode_attempts(src, dst, attempts, inputs=None, duration=0, on_progress=Non
             dst.unlink(missing_ok=True)
             raise Cancelled
         cmd = [*NICE, FFMPEG, "-v", "error", "-y", *(inputs or ["-i", src]), "-fps_mode", "passthrough", *attempt]
+        if LINUX and any("_vaapi" in str(tok) for tok in attempt):
+            va_dev = "/dev/dri/renderD128"
+            if Path(va_dev).exists():
+                idx = cmd.index("-i")
+                cmd[idx:idx] = ["-vaapi_device", va_dev]
+            if "-vf" in cmd:
+                vf_i = cmd.index("-vf") + 1
+                if "hwupload" not in str(cmd[vf_i]):
+                    fmt = "p010le" if "main10" in attempt else "nv12"
+                    cmd[vf_i] = f"{cmd[vf_i]},format={fmt},hwupload"
         if on_progress is None and cancel is None:
             r = subprocess.run([*cmd, dst], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
                                creationflags=NO_WINDOW | LOW_PRIORITY)
@@ -459,6 +477,20 @@ def compress_video(src, dst, args, on_progress=None, cancel=None):
 
 def start_recording(raw, log, area=None):
     """area: (x, y, width, height) in pixels, or None for everything."""
+    if LINUX:
+        if os.environ.get("WAYLAND_DISPLAY"):
+            import screencast_linux
+            return screencast_linux.start_recording(raw, log, area, FFMPEG)
+        display = os.environ.get("DISPLAY", ":0")
+        source = ["-f", "x11grab", "-framerate", "30", "-i", display]
+        if area:
+            x, y, width, height = area
+            source = ["-f", "x11grab", "-framerate", "30", "-video_size", f"{width}x{height}",
+                      "-i", f"{display}+{x},{y}"]
+        return subprocess.Popen(
+            [FFMPEG, "-v", "error", "-y", "-copyts", *source, "-c:v", "libx264rgb", "-preset", "ultrafast",
+             "-qp", "0", raw],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log)
     # shortcut: macOS records only the main screen, add a choice when someone needs it
     source = (["-f", "avfoundation", "-pixel_format", "bgr0", "-capture_cursor", "1",
                "-framerate", "30", "-i", "Capture screen 0:none"] if MAC else
@@ -510,7 +542,7 @@ class App:
         root.bind("<FocusOut>", lambda e: e.widget is root and self.end_capture())
         root.withdraw()
         ui.setup(root)
-        self.overlay = None if MAC else Overlay(root, self.stop_recording)
+        self.overlay = None if (MAC or LINUX) else Overlay(root, self.stop_recording)
         self.build()
         ui.dress(root)
         if MAC:
@@ -1032,6 +1064,18 @@ class App:
             self.submit(save_image, im, self.cfg["folder"], fmt)
 
     def grab_full(self):
+        if LINUX:
+            with tempfile.TemporaryDirectory() as d:
+                png = Path(d) / "s.png"
+                if shutil.which("spectacle"):
+                    subprocess.run(["spectacle", "-b", "-n", "-f", "-o", str(png)], check=True)
+                elif shutil.which("grim"):
+                    subprocess.run(["grim", str(png)], check=True)
+                else:
+                    return ImageGrab.grab()
+                with Image.open(png) as im:
+                    im.load()
+                    return im.copy()
         return ImageGrab.grab(all_screens=not MAC)
 
     def select_region(self, record=False):
@@ -1044,6 +1088,19 @@ class App:
                 with Image.open(png) as im:
                     im.load()
                 return editor.edit(self.root, im, (x, y), size, [(0, 0, *size)], png, record)
+            if LINUX:
+                im = self.grab_full()
+                size = im.size
+                mons = system.monitors()
+                if len(mons) > 1:
+                    dw = max(c for _, (_, _, c, _) in mons) or size[0]
+                    dh = max(e for _, (_, _, _, e) in mons) or size[1]
+                    kx, ky = size[0] / dw, size[1] / dh
+                    screens = [(round(a * kx), round(b * ky), round(c * kx), round(e * ky))
+                               for _, (a, b, c, e) in mons]
+                else:
+                    screens = [(0, 0, *size)]
+                return editor.edit(self.root, im, (0, 0), size, screens, record=record)
             import ctypes
             x, y, *size = (ctypes.windll.user32.GetSystemMetrics(i) for i in (76, 77, 78, 79))
             screens = [(a - x, b - y, c - x, e - y) for _, (a, b, c, e) in system.monitors()]
@@ -1179,10 +1236,11 @@ if __name__ == "__main__":
     if not MAC:
         if not system.single_instance(lambda: clicks.put("settings")):
             sys.exit()
-        import ctypes
-        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # otherwise the selection is misaligned on scaled displays
+        if not LINUX:
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)  # otherwise the selection is misaligned on scaled displays
     root = tk.Tk()
-    if not MAC and getattr(sys, "frozen", False):
+    if not MAC and not LINUX and getattr(sys, "frozen", False):
         root.iconbitmap(default=sys.executable)  # logo from the .exe instead of the Tk feather
     App(root, clicks)
     root.mainloop()

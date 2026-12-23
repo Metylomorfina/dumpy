@@ -14,9 +14,10 @@ from lang import tr
 
 VERSION = "1.15"
 MAC = sys.platform == "darwin"
+LINUX = sys.platform.startswith("linux")
 LATEST = "https://api.github.com/repos/Metylomorfina/dumpy/releases/latest"
 ASSET = "Dumpy-macOS-Intel.zip" if MAC else "Dumpy-Windows.zip"
-NO_WINDOW = 0 if MAC else subprocess.CREATE_NO_WINDOW
+NO_WINDOW = 0 if (MAC or LINUX) else subprocess.CREATE_NO_WINDOW
 
 # The swap waits until Dumpy closes (and finishes saving). A failed one restores the old version.
 # $1 pid, $2 working folder, $3 application

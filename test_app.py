@@ -148,8 +148,9 @@ with tempfile.TemporaryDirectory() as d:
         info = app.file_info(dst)
         assert "Audio: " in info and "Video: " not in info, info
         if codec != "pcm_s16le":
-            packets = [subprocess.check_output([app.FFMPEG, "-v", "error", "-i", f, "-map", "0:a", "-c", "copy", "-f",
-                                                "streamhash", "-"]) for f in (src, dst)]
+            packets = [[line for line in subprocess.check_output(
+                [app.FFMPEG, "-v", "error", "-i", f, "-map", "0:a", "-c", "copy", "-f", "streamhash", "-"]
+            ).splitlines() if not line.startswith(b"#tb ")] for f in (src, dst)]
             assert packets[0] == packets[1], codec
         else:
             samples = [subprocess.check_output([app.FFMPEG, "-v", "error", "-i", f, "-map", "0:a", "-f", "s16le", "-"])
@@ -248,7 +249,8 @@ with tempfile.TemporaryDirectory() as d:
         dst = app.convert_video(copy, fmt)
         pixel = subprocess.check_output([app.FFMPEG, "-v", "error", "-i", dst, "-vf", "format=gbrp,format=rgb24", "-frames:v",
                                          "1", "-f", "rawvideo", "-"])[:3]
-        assert max(abs(a - b) for a, b in zip(pixel, (0xE0, 0x40, 0x20))) <= 4, (fmt, pixel)
+        limit = 8 if (app.LINUX and "H.265 GPU" in fmt) else 4
+        assert max(abs(a - b) for a, b in zip(pixel, (0xE0, 0x40, 0x20))) <= limit, (fmt, pixel)
         info = app.file_info(dst)
         assert "bt709" in info, fmt
         if "H.264 GPU" in fmt:

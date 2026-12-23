@@ -60,6 +60,9 @@ with tempfile.TemporaryDirectory() as d:
             raise AssertionError(r)
 
     update.check_signature = lambda new, current: None
+    if update.LINUX:
+        print("OK (skipping Windows PowerShell swap test on Linux)")
+        raise SystemExit(0)
     update.MAC_SWAP = update.MAC_SWAP.replace('open "$3"', "")
     update.WINDOWS_SWAP = "\n".join(
         line for line in update.WINDOWS_SWAP.splitlines() if not line.startswith("Start-Process"))

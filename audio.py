@@ -4,7 +4,9 @@ Every sample is timed with time.perf_counter(). FFmpeg (-copyts) stamps video fr
 and with time.time() on Windows, so a track remembers its start on both.
 """
 import array
+import shutil
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -12,6 +14,7 @@ import time
 from lang import tr
 
 MAC = sys.platform == "darwin"
+LINUX = sys.platform.startswith("linux")
 RATE = 48000
 FRAME = 8  # bytes: stereo, 32-bit float
 # sizes of 0xFFFFFFFF: the file can be opened even after a crash, nothing has to be patched at the end
@@ -185,6 +188,80 @@ if MAC:
         """Asks for permission; if denied, calls on_denied (from any thread)."""
         AV.AVCaptureDevice.requestAccessForMediaType_completionHandler_(
             AV.AVMediaTypeAudio, lambda granted: None if granted else on_denied())
+
+elif LINUX:
+    SYSTEM_AUDIO = bool(shutil.which("parec") and shutil.which("pactl"))
+
+    def _default_device(is_monitor):
+        cmd = ["pactl", "get-default-sink" if is_monitor else "get-default-source"]
+        r = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+        if r.returncode or not r.stdout.strip():
+            return None
+        name = r.stdout.strip()
+        return f"{name}.monitor" if is_monitor else name
+
+    class PulseCapture(Track):
+        IS_MONITOR = False
+
+        def __init__(self, path):
+            super().__init__(path)
+            self.proc = None
+            self.done = threading.Event()
+            if not shutil.which("parec"):
+                self.error = tr("parec not found (install pipewire-pulse or pulseaudio-utils)")
+                return
+            self.thread = threading.Thread(target=self._loop, daemon=True)
+            self.thread.start()
+
+        def _loop(self):
+            device = _default_device(self.IS_MONITOR) if shutil.which("pactl") else None
+            if self.IS_MONITOR and not device:
+                self.error = tr("no speakers or headphones found")
+                return
+            cmd = ["parec", "--format=float32le", f"--rate={RATE}", "--channels=2", "--latency-msec=50"]
+            if device:
+                cmd += ["-d", device]
+            try:
+                self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                             stdin=subprocess.DEVNULL)
+            except OSError as e:
+                self.error = str(e)
+                return
+            chunk = RATE // 20 * FRAME  # 50 ms
+            try:
+                while not self.done.is_set():
+                    data = self.proc.stdout.read(chunk)
+                    if not data:
+                        break
+                    self.write(data, time.perf_counter() - len(data) / (RATE * FRAME))
+            finally:
+                if self.proc and self.proc.poll() is None:
+                    self.proc.terminate()
+                    try:
+                        self.proc.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        self.proc.kill()
+                if self.proc and self.proc.returncode and not self.done.is_set():
+                    err = self.proc.stderr.read().decode(errors="replace").strip()
+                    self.error = err or (tr("no speakers or headphones found") if self.IS_MONITOR
+                                         else tr("no microphone found"))
+
+        def close(self):
+            self.done.set()
+            if self.proc and self.proc.poll() is None:
+                self.proc.terminate()
+            if hasattr(self, "thread"):
+                self.thread.join(3)
+            super().close()
+
+    class SystemAudio(PulseCapture):
+        IS_MONITOR = True
+
+    class Microphone(PulseCapture):
+        IS_MONITOR = False
+
+    def ask_for_microphone(on_denied):
+        pass  # PipeWire/PulseAudio does not require a separate prompt
 
 else:
     import ctypes

@@ -34,6 +34,8 @@ class Overlay:
         ui.dress(self.window)
 
     def show(self):
+        if not sys.platform == "win32":
+            return
         self.text["text"] = tr("Recording…")
         self.button.text = tr("Stop")
         self.window.update_idletasks()

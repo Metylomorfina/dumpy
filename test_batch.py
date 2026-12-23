@@ -48,8 +48,12 @@ ext, attempts = presets.build_attempts(
 assert ext == ".mkv" and "hevc_videotoolbox" in attempts[0] and "p010le" in attempts[0] and "-c:s" in attempts[0], attempts
 ext_win, attempts_win = presets.build_attempts(
     {"codec": "h265", "encoder": "gpu", "mode": "crf", "crf": 23, "container": ".mp4", "audio": "aac"},
-    "Video: h264, yuv420p", mac=False)
+    "Video: h264, yuv420p", mac=False, linux=False)
 assert ext_win == ".mp4" and any("hevc_nvenc" in a for a in attempts_win) and any("libx265" in a for a in attempts_win)
+ext_lin, attempts_lin = presets.build_attempts(
+    {"codec": "h265", "encoder": "gpu", "mode": "crf", "crf": 23, "container": ".mp4", "audio": "aac"},
+    "Video: h264, yuv420p", mac=False, linux=True)
+assert ext_lin == ".mp4" and any("hevc_vaapi" in a for a in attempts_lin) and any("libx265" in a for a in attempts_lin)
 
 with tempfile.TemporaryDirectory() as d:
     d = Path(d)

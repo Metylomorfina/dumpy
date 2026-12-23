@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageTk
 from lang import tr
 
 MAC = sys.platform == "darwin"
+LINUX = sys.platform.startswith("linux")
 TOOLS = {"pen": "Pen", "line": "Line", "arrow": "Arrow", "rect": "Rectangle", "marker": "Highlighter",
          "hide": "Hide", "text": "Text"}
 MOD = "Cmd" if MAC else "Ctrl"
@@ -573,10 +574,12 @@ else:
             self.hole = (0, 0, 0, 0)
             self.canvas.create_image(0, 0, image=self.view, anchor="nw")
             self.shapes, self.ids = [], []
+            self.font_scale = _linux_scale(top) if LINUX else 1.0
+            self.ui_font = "Noto Sans" if LINUX else "Segoe UI"
             self.layer = lru_cache(300)(self.layer)  # the same buttons come back with every mouse move
 
         def text_width(self, text, size):
-            return tkfont.Font(self.canvas, ("Segoe UI", -round(size))).measure(text)
+            return tkfont.Font(self.canvas, (self.ui_font, -round(size / self.font_scale))).measure(text)
 
         def shade(self, hole):
             # only strips that entered or left the selection are replaced, which makes this fast
@@ -598,9 +601,10 @@ else:
             """(id, image): the image has to be kept, because Tk does not store it."""
             kind, points, color, *rest = shape
             if kind in ("text", "ui"):
-                font = "Segoe UI" if kind == "ui" else "Arial"
+                font = self.ui_font if kind == "ui" else "Arial"
+                size = rest[0] / self.font_scale if kind == "ui" else rest[0]
                 return self.canvas.create_text(*points, text=rest[1], fill=color, anchor="nw",
-                                               font=(font, -round(rest[0]))), None
+                                               font=(font, -round(size))), None
             if kind == "block":
                 return self.canvas.create_rectangle(*points, fill=color, width=0), None
             x0, y0, x1, y1 = bounds(shape)
@@ -619,6 +623,18 @@ else:
             im = Image.new("RGBA", mask.size, shape[2])
             im.putalpha(mask)
             return ImageTk.PhotoImage(im)
+
+
+def _linux_scale(widget):
+    import re
+    import shutil
+    import subprocess
+    if shutil.which("xrdb"):
+        out = subprocess.run(["xrdb", "-query"], capture_output=True, text=True, errors="replace").stdout
+        m = re.search(r"Xft\.dpi:\s*([\d.]+)", out)
+        if m:
+            return max(1.0, float(m[1]) / 96.0)
+    return max(1.0, widget.winfo_fpixels("1i") / 96.0)
 
 
 def edit(root, im, origin, size, screens, path=None, record=False):
@@ -644,7 +660,8 @@ def edit(root, im, origin, size, screens, path=None, record=False):
             result.append(action)
             top.destroy()
 
-        editor = Editor(surface, size, screens, 1 if MAC else top.winfo_fpixels("1i") / 96, done, record)
+        scale = 1 if MAC else _linux_scale(top) if LINUX else top.winfo_fpixels("1i") / 96
+        editor = Editor(surface, size, screens, scale, done, record)
 
         def move(e):
             editor.move((e.x, e.y))

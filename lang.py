@@ -196,6 +196,20 @@ PL = {
     "WebP (lossless)": "WebP (bez strat)",
     "AVIF (smallest files)": "AVIF (najmniejsze pliki)",
     "Estimate: {}": "Szacunkowo: {}",
+    # Linux
+    "install wl-clipboard (wl-copy) or xclip to copy images":
+        "zainstaluj wl-clipboard (wl-copy) lub xclip, aby kopiować obrazy",
+    "parec not found (install pipewire-pulse or pulseaudio-utils)":
+        "nie znaleziono parec (zainstaluj pipewire-pulse lub pulseaudio-utils)",
+    "Screen recording on Wayland requires xdg-desktop-portal ScreenCast (not wired up yet).":
+        "Nagrywanie ekranu na Waylandzie wymaga xdg-desktop-portal ScreenCast (jeszcze niepodłączone).",
+    "Screen recording cancelled.": "Nagrywanie ekranu anulowane.",
+    "No screen stream returned by the portal.": "Portal nie zwrócił strumienia ekranu.",
+    "The portal did not report the screen resolution.": "Portal nie podał rozdzielczości ekranu.",
+    "Could not start ScreenCast session.": "Nie udało się uruchomić sesji ScreenCast.",
+    "Timed out waiting for screen recording permission.": "Przekroczono czas oczekiwania na zgodę na nagrywanie ekranu.",
+    "gst-launch-1.0 not found (install gstreamer and gst-plugin-pipewire).":
+        "Nie znaleziono gst-launch-1.0 (zainstaluj gstreamer i gst-plugin-pipewire).",
 }
 
 
@@ -212,5 +226,12 @@ def system_language():
     if sys.platform == "darwin":
         from Foundation import NSLocale
         return "pl" if NSLocale.preferredLanguages()[0].startswith("pl") else "en"
+    if sys.platform.startswith("linux"):
+        import os
+        for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
+            val = os.environ.get(var, "")
+            if val:
+                return "pl" if val.lower().startswith("pl") else "en"
+        return "en"
     import ctypes
     return "pl" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x15 else "en"
