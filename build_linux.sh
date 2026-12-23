@@ -40,6 +40,10 @@ rm -rf build/pyi dist/Dumpy "$APPDIR" "$OUT"
     --hidden-import=dbus.service \
     --hidden-import=gi \
     --hidden-import=gi.repository.GLib \
+    --hidden-import=gi.repository.Gdk \
+    --hidden-import=gi.repository.Gtk \
+    --hidden-import=gi.repository.GtkLayerShell \
+    --hidden-import=corner_linux \
     --hidden-import=tray_linux \
     --hidden-import=hotkeys_linux \
     --hidden-import=screencast_linux \

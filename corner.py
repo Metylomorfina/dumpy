@@ -133,28 +133,7 @@ if sys.platform == "darwin":
             self.window.orderOut_(None)
 
 elif sys.platform.startswith("linux"):
-    import system
-
-    class Panel:
-        """Wayland restricts global pointer polling and top-most corner panels; safe no-op stub."""
-        size = WIDTH, HEIGHT
-
-        def __init__(self, root, on_drop):
-            self.root = root
-            self.on_drop = on_drop
-
-        def mouse(self):
-            return -1, -1, False
-
-        def monitors(self):
-            return [(name, x0, self.root.winfo_screenheight() - y1, x1 - x0, y1 - y0)
-                    for name, (x0, y0, x1, y1) in system.monitors()]
-
-        def show(self, text, left, bottom):
-            pass
-
-        def hide(self):
-            pass
+    from corner_linux import Panel  # noqa: F401
 
 else:
     import ctypes
