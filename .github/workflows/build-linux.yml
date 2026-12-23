@@ -1,0 +1,44 @@
+name: Build Linux AppImage
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach Dumpy-x86_64.AppImage to (e.g. v1.16)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.event.release.tag_name }}
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            python3-venv python3-tk python3-gi python3-dbus \
+            gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 libgtk-layer-shell-dev \
+            ffmpeg curl
+
+      - name: Create venv and install Python packages
+        run: |
+          python3 -m venv --system-site-packages .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt pyinstaller
+
+      - name: Build Dumpy-x86_64.AppImage
+        run: ./build_linux.sh
+
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/Dumpy-x86_64.AppImage --clobber

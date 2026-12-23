@@ -16,7 +16,9 @@ VERSION = "1.15"
 MAC = sys.platform == "darwin"
 LINUX = sys.platform.startswith("linux")
 LATEST = "https://api.github.com/repos/Metylomorfina/dumpy/releases/latest"
-ASSET = "Dumpy-macOS-Intel.zip" if MAC else "Dumpy-Windows.zip"
+ASSET = ("Dumpy-macOS-Intel.zip" if MAC
+         else "Dumpy-x86_64.AppImage" if LINUX
+         else "Dumpy-Windows.zip")
 NO_WINDOW = 0 if (MAC or LINUX) else subprocess.CREATE_NO_WINDOW
 
 # The swap waits until Dumpy closes (and finishes saving). A failed one restores the old version.
@@ -26,6 +28,13 @@ while kill -0 "$1" 2>/dev/null; do sleep 0.3; done
 mv "$3" "$2/old.app" && { mv "$2/new/Dumpy.app" "$3" || mv "$2/old.app" "$3"; }
 open "$3"
 [ -d "$3" ] && rm -rf "$2"
+'''
+# $1 pid, $2 working folder, $3 AppImage file
+LINUX_SWAP = '''
+while kill -0 "$1" 2>/dev/null; do sleep 0.3; done
+mv "$3" "$2/old.AppImage" && { mv "$2/new/Dumpy-x86_64.AppImage" "$3" && chmod +x "$3" || mv "$2/old.AppImage" "$3"; }
+[ -x "$3" ] && "$3" >/dev/null 2>&1 &
+[ -f "$3" ] && rm -rf "$2"
 '''
 # Only Dumpy's own files: the user may keep other things in the same folder.
 WINDOWS_SWAP = r'''
@@ -87,8 +96,12 @@ def available():
 
 
 def target():
-    """The .app bundle or the folder with Dumpy.exe."""
-    return Path(sys.executable).parents[2] if MAC else Path(sys.executable).parent
+    """The .app bundle, the .AppImage file, or the folder with Dumpy.exe."""
+    if MAC:
+        return Path(sys.executable).parents[2]
+    if LINUX:
+        return Path(os.environ["APPIMAGE"]) if os.environ.get("APPIMAGE") else Path(sys.executable)
+    return Path(sys.executable).parent
 
 
 def check_signature(new, current):
@@ -103,7 +116,7 @@ def check_signature(new, current):
 def download(release, app):
     """Downloads and verifies a release. Returns a working folder on the same disk as the app."""
     try:
-        work = Path(tempfile.mkdtemp(prefix=".dumpy-update-", dir=app.parent if MAC else app))
+        work = Path(tempfile.mkdtemp(prefix=".dumpy-update-", dir=app.parent if (MAC or LINUX) else app))
     except OSError as e:
         raise RuntimeError(
             tr("Dumpy cannot write to its own folder, move it somewhere else: {}").format(e))
@@ -116,13 +129,22 @@ def download(release, app):
         if MAC:  # ditto keeps links and file permissions, zipfile does not
             subprocess.run(["ditto", "-xk", archive, work / "new"], check=True, capture_output=True)
             check_signature(work / "new" / "Dumpy.app", app)
+            archive.unlink()
+        elif LINUX:
+            with archive.open("rb") as f:
+                if f.read(4) != b"\x7fELF":
+                    raise RuntimeError(tr("The downloaded update is damaged, try again."))
+            archive.chmod(0o755)
+            new_dir = work / "new"
+            new_dir.mkdir(exist_ok=True)
+            archive.rename(new_dir / ASSET)
         else:
             with zipfile.ZipFile(archive) as z:
                 z.extractall(work / "new")
             for name in ("Dumpy.exe", "_internal"):
                 if not (work / "new" / "Dumpy" / name).exists():
                     raise RuntimeError(tr("The update package is incomplete."))
-        archive.unlink()
+            archive.unlink()
         return work
     except BaseException:
         shutil.rmtree(work, ignore_errors=True)
@@ -133,11 +155,14 @@ def install(work, app):
     """Starts the swap, which begins once this process has exited."""
     if MAC:
         command = ["/bin/sh", "-c", MAC_SWAP, "dumpy-update"]
+    elif LINUX:
+        command = ["/bin/sh", "-c", LINUX_SWAP, "dumpy-update"]
     else:
         script = work / "update.ps1"
         script.write_text(WINDOWS_SWAP, "ascii")
         command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script]
-    subprocess.Popen([*command, str(os.getpid()), work, app], cwd=tempfile.gettempdir(), start_new_session=MAC,
+    subprocess.Popen([*command, str(os.getpid()), work, app], cwd=tempfile.gettempdir(),
+                     start_new_session=MAC or LINUX,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      creationflags=NO_WINDOW,
                      # otherwise the new copy would take itself for a child process of the old one

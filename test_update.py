@@ -61,7 +61,34 @@ with tempfile.TemporaryDirectory() as d:
 
     update.check_signature = lambda new, current: None
     if update.LINUX:
-        print("OK (skipping Windows PowerShell swap test on Linux)")
+        app_img = home / "Dumpy-x86_64.AppImage"
+        app_img.write_bytes(b"\x7fELF-old")
+        app_img.chmod(0o755)
+        new_img = home / "new.AppImage"
+        new_img.write_bytes(b"\x7fELF-new")
+        rel_linux = {"version": "2.0", "url": new_img.as_uri(),
+                     "sha256": hashlib.sha256(new_img.read_bytes()).hexdigest()}
+        import shutil
+        old_curl = update.curl
+        update.curl = lambda *args: shutil.copy(new_img, args[1])
+        try:
+            work_l = update.download(rel_linux, app_img)
+        finally:
+            update.curl = old_curl
+        update.LINUX_SWAP = update.LINUX_SWAP.replace('[ -x "$3" ] && "$3" >/dev/null 2>&1 &', "")
+        subprocess.run([sys.executable, "-c",
+                        f"import update, time; from pathlib import Path\n"
+                        f"update.LINUX_SWAP = {update.LINUX_SWAP!r}\n"
+                        f"update.install(Path({str(work_l)!r}), Path({str(app_img)!r})); time.sleep(0.5)\n"
+                        f"assert Path({str(app_img)!r}).read_bytes() == b'\\x7fELF-old'"], check=True)
+        for _ in range(50):
+            if not work_l.exists():
+                break
+            time.sleep(0.1)
+        assert not work_l.exists()
+        assert app_img.read_bytes() == b"\x7fELF-new"
+        assert (home / "mine.txt").read_text() == "user data"
+        print("OK")
         raise SystemExit(0)
     update.MAC_SWAP = update.MAC_SWAP.replace('open "$3"', "")
     update.WINDOWS_SWAP = "\n".join(
